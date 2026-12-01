@@ -35,7 +35,7 @@ export async function AccountPriceLists({ accountId, canPrepare, today, isAdmin 
     canPrepare ? db.rpc("price_rules_for", { p_account: accountId }) : Promise.resolve({ data: [] }),
     canPrepare && latestIds.length ? db.from("price_list_rows").select("model, storage_gb, note, sort_order").in("price_list_id", latestIds) : Promise.resolve({ data: [] }),
     // which version the client has in hand (Gabriel, Nov 18 2026)
-    db.from("price_list_sends").select("id, price_list_id, sent_on, channel, created_by, variant, fx_rate, intermediaries(name)").eq("account_id", accountId).order("sent_on", { ascending: false }).order("created_at", { ascending: false }),
+    db.from("price_list_sends").select("id, price_list_id, sent_on, channel, created_by, variant, fx_rate, d2d_currency, intermediaries(name)").eq("account_id", accountId).order("sent_on", { ascending: false }).order("created_at", { ascending: false }),
     db.from("profiles").select("user_id, full_name, email"),
     db.rpc("price_list_base_versions"),
     loadD2DChoices(db, accountId),   // EU clients: door-to-door EUR version of the list (Nov 18 2026)

@@ -745,6 +745,19 @@ gabriel.demo@ (admin), yessica.demo@ (bd), arslan.demo@ (bd, no accounts), atrey
   "Mark as sent" records `price_list_sends.variant` usd|d2d + via_intermediary_id + fx_rate (shown as "EUR door to door via X @ r").
   pgTAP `24_door_to_door`, e2e `tests/e2e/door-to-door.cjs`.
 
+## Door to door in GBP for the UK (Gabriel, Dec 1 2026)
+
+- A door-to-door set-up (`intermediaries.d2d`) has a `currency` EUR | GBP (missing = EUR); EVERY amount in it (brackets — measured on
+  the converted amount —, fixed, shipping, small orders, per shipment) is in that currency; the `*_eur` field names stayed.
+  Rate = official ECB <currency>→USD (`getFxUsd`, fx.ts) − spread. Chosen in Settings → Intermediaries & clearance ("Client pays in").
+  Gabriel's UK route: ABC MOBIL (also a client; does the VAT marginal), GBP brackets + £ shipping per unit, spread 0.01 — real fees
+  typed in Settings only, NEVER in this repo.
+- Every place with door to door offers each company in its own currency: client lists (EU market incl. UK), lead list, "Mark as sent"
+  (`price_list_sends.d2d_currency` EUR | GBP, shown "GBP door to door via X @ r"), files `…_D2D-GBP`, notes "1 GBP = … USD".
+- WhatsApp → Offers: market "United Kingdom · GBP door to door" = the EU text with 🇬🇧, "Landed price, UK door-to-door",
+  "🚚 Door to door price (UK route)"; routes = companies set up in GBP (Europe lists only EUR ones); battery in £ (remembered).
+  pgTAP `27_door_to_door_gbp`; e2e `tests/e2e/door-to-door.cjs` (ASR in GBP) and `tests/e2e/offers.cjs` (UK).
+
 ## Shipping, customs, other charges; mixed payments (Gabriel, Nov 4 2026)
 
 - Order form: "Total: N units" under the lines (per model too); card "Shipping, customs and other charges":

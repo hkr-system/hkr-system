@@ -11,6 +11,7 @@ import { applyCombined, extraDecision, rmaDecision, type EngineInputs } from "@/
 import { listFileBase, toXlsx } from "@/lib/price-lists/outputs";
 import { toPdf } from "@/lib/price-lists/outputs-pdf";
 import { loadEngineParams, loadListDoc, loadLogo } from "@/lib/price-lists/service";
+import { parseD2D, validRate } from "@/lib/price-lists/door-to-door";
 
 export type PlState = { ok?: boolean; error?: string; message?: string };
 export type ParseState = PlState & { rows?: (ParsedRow & { hasSku: boolean })[]; problems?: string[]; fileName?: string };
@@ -248,10 +249,18 @@ export async function markListSent(listId: string, sentOn: string, channel: stri
   const { data: l } = await db.from("price_lists").select("account_id, version").eq("id", listId).maybeSingle();
   if (!l?.account_id) return { error: "Price list not found." };
   const d2d = sent.variant === "d2d";
-  if (d2d && !(sent.via && /^[0-9a-f-]{36}$/.test(sent.via) && Number(sent.rate) > 0.5 && Number(sent.rate) < 2)) return { error: "Door to door: choose the company and the rate used." };
+  if (d2d && !(sent.via && /^[0-9a-f-]{36}$/.test(sent.via) && validRate(Number(sent.rate)))) return { error: "Door to door: choose the company and the rate used." };
+  // the currency of that company's set-up (EUR, or GBP for the UK) is recorded with the send (Dec 1 2026)
+  let cur: "EUR" | "GBP" | null = null;
+  if (d2d) {
+    const { data: im } = await db.from("intermediaries").select("d2d").eq("id", sent.via!).maybeSingle();
+    const cfg = parseD2D(im?.d2d);
+    if (!cfg?.enabled) return { error: "That company has no door-to-door set-up." };
+    cur = cfg.currency;
+  }
   const { error } = await db.from("price_list_sends").insert({
     price_list_id: listId, account_id: l.account_id, sent_on: sentOn, channel, note: note.trim().slice(0, 300) || null,
-    variant: d2d ? "d2d" : "usd", via_intermediary_id: d2d ? sent.via! : null, fx_rate: d2d ? Number(sent.rate) : null,
+    variant: d2d ? "d2d" : "usd", via_intermediary_id: d2d ? sent.via! : null, fx_rate: d2d ? Number(sent.rate) : null, d2d_currency: cur,
   });
   if (error) return { error: error.message };
   revalidatePath(`/price-lists/${listId}`);

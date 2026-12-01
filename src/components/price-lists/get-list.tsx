@@ -8,10 +8,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/native-select";
 import type { D2DChoices } from "@/lib/price-lists/d2d-service";
+import { validRate } from "@/lib/price-lists/door-to-door";
 
 // "Get price list": Excel and PDF download; plain text and WhatsApp text open ready to copy.
 // EU clients (Nov 18 2026): "Prices in" USD (FOB Hong Kong) or door to door in EUR via a company, at a rate (official − spread,
-// editable). The company is only chosen here; its name never goes on the file.
+// editable); a UK company's set-up is in GBP (Dec 1 2026). The company is only chosen here; its name never goes on the file.
 // href: another source of the same outputs (lead price lists, Nov 24 2026: /api/price-lists/lead/<brand>)
 export function GetPriceList({ listId, href, label = "Get price list", d2d }: { listId?: string; href?: string; label?: string; d2d?: D2DChoices }) {
   const base = href ?? `/api/price-lists/${listId}`;
@@ -20,7 +21,7 @@ export function GetPriceList({ listId, href, label = "Get price list", d2d }: { 
   const pick = d2d?.companies.find((c) => c.id === mode) ?? null;
   const [rate, setRate] = useState("");
   const rateFor = (id: string) => { const c = d2d?.companies.find((x) => x.id === id); return c?.suggested ? c.suggested.toFixed(4) : ""; };
-  const rateOk = Number(rate) > 0.5 && Number(rate) < 2;
+  const rateOk = validRate(Number(rate));
   const qs = pick ? `?mode=d2d&via=${pick.id}&rate=${encodeURIComponent(rate)}` : "";
   const blocked = !!pick && !rateOk;
   const [text, setText] = useState("");
@@ -39,17 +40,17 @@ export function GetPriceList({ listId, href, label = "Get price list", d2d }: { 
             <NativeSelect value={mode} aria-label="Prices in" className="w-72"
               onChange={(e) => { setMode(e.target.value); setRate(rateFor(e.target.value)); }}>
               <option value="usd">USD · FOB Hong Kong (plain)</option>
-              {d2d.companies.map((c) => <option key={c.id} value={c.id}>EUR · Door to door via {c.name}</option>)}
+              {d2d.companies.map((c) => <option key={c.id} value={c.id}>{c.currency} · Door to door via {c.name}</option>)}
             </NativeSelect>
           </label>
           {pick ? (
-            <label className="grid gap-1 text-xs text-muted-foreground">Rate: 1 EUR = … USD
-              <Input value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" className="h-9 w-28 text-right text-foreground" aria-label="EUR to USD rate" />
+            <label className="grid gap-1 text-xs text-muted-foreground">Rate: 1 {pick.currency} = … USD
+              <Input value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" className="h-9 w-28 text-right text-foreground" aria-label={`${pick.currency} to USD rate`} />
             </label>
           ) : null}
           {pick ? (
             <span className="pb-2 text-xs text-muted-foreground" data-testid="rate-hint">
-              {d2d.fx ? `Official ${d2d.fx.rate.toFixed(4)} (${d2d.fx.date}) − spread ${pick.spread}` : "Official rate not reachable now: type it."} · the company name is not on the file
+              {pick.official ? `Official ${pick.official.rate.toFixed(4)} (${pick.official.date}) − spread ${pick.spread}` : "Official rate not reachable now: type it."} · the company name is not on the file
             </span>
           ) : null}
           {!d2d.companies.length ? <span className="pb-2 text-xs text-muted-foreground">Door to door: no company set up yet (admin: Settings → Intermediaries &amp; clearance).</span> : null}

@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { compareRows, modelKey } from "./models";
 import { paramsFromSettings, type EngineParams } from "./engine";
+import type { OutMeta } from "./outputs";
 
 type DB = SupabaseClient<Database>;
 
@@ -68,7 +69,7 @@ export async function loadListDoc(db: DB, id: string) {
   const brand = l.brand === "samsung" ? "Samsung " : "";
   const title = isBase ? `${brand}Base price list v${l.version} (internal — admin only)`
     : `HK Refurbished Stock · ${brand}Price list ${acc?.name ?? ""}`.trim() + (l.status === "draft" ? " (DRAFT)" : "");
-  return { list: l, code: acc?.code ?? null, rows, meta: { title, validFrom: l.valid_from, validUntil: l.valid_until, isBase } };
+  return { list: l, code: acc?.code ?? null, rows, meta: { title, validFrom: l.valid_from, validUntil: l.valid_until, isBase } as OutMeta };
 }
 
 /** HKR logo for the PDF (traced into the functions by next.config outputFileTracingIncludes). */

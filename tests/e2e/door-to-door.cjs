@@ -81,6 +81,44 @@ const login = async (page, email) => {
   await p.waitForFunction(() => document.querySelector('[data-testid=client-has-iphone]')?.textContent?.includes('door to door'), null, { timeout: 30000 });
   check((await p.locator('[data-testid=client-has-iphone]').innerText()).includes('EUR door to door via Global Connect @ 1.1000'), 'account: the client has the EUR door-to-door version');
 
+  // 3b. UK in pounds (Dec 1 2026): ASR set up in GBP from Settings; the same client gets the GBP version
+  await p.goto(BASE + '/settings#intermediaries');
+  const asr = p.locator('[data-testid=intermediary-row]').filter({ has: p.locator('input[value="ASR"]') });
+  await asr.waitFor({ timeout: 60000 });
+  const ea = asr.locator('[data-testid=d2d-editor]');
+  await ea.locator('summary').click();
+  await ea.locator('input[aria-label="Door to door on (ASR)"]').check();
+  await ea.locator('select[aria-label="Door-to-door currency (ASR)"]').selectOption('GBP');
+  await ea.locator('[data-testid=d2d-add-bracket]').click();
+  await ea.locator('input[aria-label="Fee £ per unit (ASR)"]').fill('9');
+  await ea.locator('input[aria-label="Shipping per unit (ASR)"]').fill('2');
+  await ea.locator('input[aria-label="Rate spread (e.g. 0.01) (ASR)"]').fill('0.01');
+  await p.locator('[data-testid=save-intermediaries]').first().click();
+  await p.waitForTimeout(2500);
+  const { data: asrRow } = await admin.from('intermediaries').select('id, d2d').eq('name', 'ASR').single();
+  check(asrRow.d2d?.currency === 'GBP' && asrRow.d2d.ship_currency === 'GBP' && asrRow.d2d.brackets[0]?.eur === 9, `GBP set-up saved ${JSON.stringify(asrRow.d2d)}`);
+  await p.goto(`${BASE}/accounts/${acc.id}?tab=price-lists`);
+  await sec.locator('[data-testid=price-mode]').waitFor({ timeout: 60000 });
+  check((await sec.locator('select[aria-label="Prices in"] option').allInnerTexts()).some((t) => t === 'GBP · Door to door via ASR'), 'the client sees "GBP · Door to door via ASR"');
+  await sec.locator('select[aria-label="Prices in"]').selectOption(asrRow.id);
+  await sec.locator('input[aria-label="GBP to USD rate"]').fill('1.30');
+  await sec.getByRole('button', { name: 'Text', exact: true }).click();
+  await p.waitForFunction(() => (document.querySelector('[data-testid=price-list-text]')?.value ?? '').includes('GBP'), null, { timeout: 30000 });
+  const gtxt = await p.locator('[data-testid=price-list-text]').inputValue();
+  const gexp = (Math.round((Math.round(Number(rows[0].price_usd) / 1.3 * 100) / 100 + 9 + 2) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  check(gtxt.includes('GBP · Door to door') && gtxt.includes(`£${gexp}`) && gtxt.includes('1 GBP = 1.3000 USD') && !/asr/i.test(gtxt), `text in GBP (£${gexp}), rate note, no company name`);
+  await p.keyboard.press('Escape');
+  const gx = await p.request.get(`${BASE}/api/price-lists/${list.id}/xlsx?mode=d2d&via=${asrRow.id}&rate=1.30`);
+  check(gx.status() === 200 && (gx.headers()['content-disposition'] ?? '').includes('_D2D-GBP.xlsx'), 'Excel in GBP downloads (_D2D-GBP)');
+  const gpdf = await p.request.get(`${BASE}/api/price-lists/${list.id}/pdf?mode=d2d&via=${asrRow.id}&rate=1.30`);
+  check(gpdf.status() === 200, 'PDF in GBP');
+  await sec.locator('[data-testid=mark-sent]').click();
+  await sec.locator('select[aria-label="What was sent"]').selectOption(asrRow.id);
+  await sec.locator('input[aria-label="Rate used"]').fill('1.3');
+  await sec.locator('[data-testid=send-save]').click();
+  await p.waitForFunction(() => document.querySelector('[data-testid=client-has-iphone]')?.textContent?.includes('GBP'), null, { timeout: 30000 });
+  check((await p.locator('[data-testid=client-has-iphone]').innerText()).includes('GBP door to door via ASR @ 1.3000'), 'account: the client has the GBP door-to-door version');
+
   // 4. LATAM client: no door-to-door option
   const { data: mex } = await admin.from('accounts').select('id').eq('code', 'MEX-MX-903').single();
   await p.goto(`${BASE}/accounts/${mex.id}?tab=price-lists`); await p.waitForSelector('[data-testid=account-price-lists]', { timeout: 60000 });

@@ -1,5 +1,6 @@
 // WhatsApp → Offers (Nov 24 2026, after `npm run db:reset`): Special Volume Deal from the current base (no margin), the 3
-// biggest US$ drops vs the previous base ticked; Europe in EUR door to door via a route, US / LATAM base + US$ per unit;
+// biggest US$ drops vs the previous base ticked; Europe in EUR door to door via a route, UK in GBP via a GBP route (Dec 1 2026),
+// US / LATAM base + US$ per unit;
 // quantities and battery price typed; copy. Admin + bd; the specialist has no WhatsApp. INVENTED fees and prices.
 const { chromium } = require('playwright');
 const { createClient } = require('@supabase/supabase-js');
@@ -28,6 +29,7 @@ const money = (n, s) => { const r = r2(n); return Number.isInteger(r) ? `${s}${r
   await admin.from('price_list_rows').insert(rows);
   await admin.from('price_lists').update({ status: 'approved' }).eq('id', nb.id);
   const top = [1, 3, 0].map((i) => rows[i]);
+  await admin.from('intermediaries').upsert({ name: 'UK Route Test', d2d: { enabled: true, currency: 'GBP', brackets: [{ up_to: 150, eur: 3 }, { up_to: null, eur: 9 }], fixed_eur: 0, ship_amount: 1, ship_currency: 'GBP', small_under: null, small_eur: 0, shipment_eur: 0, fx_spread: 0.01 } }, { onConflict: 'name' });
   await admin.from('intermediaries').upsert({ name: 'Offer Route Test', d2d: { enabled: true, brackets: [], fixed_eur: 5, ship_amount: 2, ship_currency: 'EUR', small_under: null, small_eur: 0, shipment_eur: 0, fx_spread: 0 } }, { onConflict: 'name' });
 
   const b = await chromium.launch();
@@ -47,6 +49,20 @@ const money = (n, s) => { const r = r2(n); return Number.isInteger(r) ? `${s}${r
   check(eu.startsWith('*HK Refurbished Stock — Special Volume Deal 🇪🇺*') && eu.includes('— +€8.6/unit') && eu.includes(`▪️ ${top[0].model} ${top[0].storage_gb}GB — 1000 pcs @ *${e0}*`),
     `Europe: header, battery, ${top[0].model} ${top[0].storage_gb}GB 1000 pcs @ ${e0} (EUR door to door)`);
   check(!eu.includes('Offer Route Test') && !eu.includes('youtube'), 'Europe: no company name, no videos');
+  check(!(await p.locator('select[aria-label=Route] option').allInnerTexts()).includes('UK Route Test'), 'Europe: GBP companies are not EU routes');
+  // United Kingdom: GBP door to door, brackets on the pounds
+  await p.locator('select[aria-label=Market]').selectOption('uk');
+  const ukRoutes = await p.locator('select[aria-label=Route] option').allInnerTexts();
+  check(ukRoutes.includes('UK Route Test') && !ukRoutes.includes('Offer Route Test'), `UK: only the companies set up in GBP (${ukRoutes.join(', ')})`);
+  await p.locator('select[aria-label=Route]').selectOption({ label: 'UK Route Test' });
+  await p.fill('input[aria-label="GBP to USD rate"]', '1.3');
+  await p.fill('input[aria-label="New battery GBP"]', '7');
+  await p.waitForFunction(() => document.querySelector('[data-testid=offer-text]')?.value.includes('UK door-to-door') && document.querySelector('[data-testid=offer-text]')?.value.includes('pcs @ *£'), null, { timeout: 30000 });
+  const uk = await p.locator('[data-testid=offer-text]').inputValue();
+  const g = r2(top[0].price_usd / 1.3); const g0 = money(g + (g <= 150 ? 3 : 9) + 1, '£');
+  check(uk.startsWith('*HK Refurbished Stock — Special Volume Deal 🇬🇧*') && uk.includes('— +£7/unit') && uk.includes(`▪️ ${top[0].model} ${top[0].storage_gb}GB — 1000 pcs @ *${g0}*`) && uk.includes('(UK route)'),
+    `UK: header 🇬🇧, battery £7, ${top[0].model} ${top[0].storage_gb}GB @ ${g0} (GBP door to door)`);
+  check(!uk.includes('UK Route Test') && !uk.includes('youtube'), 'UK: no company name, no videos');
   // US / LATAM
   await p.locator('select[aria-label=Market]').selectOption('us');
   await p.fill('input[aria-label="US door to door per unit"]', '12');
@@ -66,6 +82,8 @@ const money = (n, s) => { const r = r2(n); return Number.isInteger(r) ? `${s}${r
   check(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'phone: no horizontal page scroll');
   await p.waitForFunction(() => document.querySelector('input[aria-label="New battery EUR"]')?.value === '8.6', null, { timeout: 10000 }).catch(() => {});
   check((await p.locator('input[aria-label="New battery EUR"]').inputValue()) === '8.6', 'battery price remembered in this browser');
+  await p.locator('select[aria-label=Market]').selectOption('uk');
+  check((await p.locator('input[aria-label="New battery GBP"]').inputValue()) === '7', 'UK battery price remembered too');
   await p.close();
 
   const q = await b.newPage({ viewport: { width: 1280, height: 900 } });

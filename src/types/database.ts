@@ -1239,14 +1239,14 @@ isOneToOne: false
                   ]
                 },"price_list_sends": {
                   Row: {
-                    "account_id": string,"channel": string,"created_at": string,"created_by": string | null,"fx_rate": number | null,"id": string,"note": string | null,"price_list_id": string,"sent_on": string,"updated_at": string,"variant": string,"via_intermediary_id": string | null
+                    "account_id": string,"channel": string,"created_at": string,"created_by": string | null,"d2d_currency": string | null,"fx_rate": number | null,"id": string,"note": string | null,"price_list_id": string,"sent_on": string,"updated_at": string,"variant": string,"via_intermediary_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"channel"?: string,"created_at"?: string,"created_by"?: string | null,"fx_rate"?: number | null,"id"?: string,"note"?: string | null,"price_list_id": string,"sent_on"?: string,"updated_at"?: string,"variant"?: string,"via_intermediary_id"?: string | null
+                    "account_id": string,"channel"?: string,"created_at"?: string,"created_by"?: string | null,"d2d_currency"?: string | null,"fx_rate"?: number | null,"id"?: string,"note"?: string | null,"price_list_id": string,"sent_on"?: string,"updated_at"?: string,"variant"?: string,"via_intermediary_id"?: string | null
                   }
                   Update: {
-                    "account_id"?: string,"channel"?: string,"created_at"?: string,"created_by"?: string | null,"fx_rate"?: number | null,"id"?: string,"note"?: string | null,"price_list_id"?: string,"sent_on"?: string,"updated_at"?: string,"variant"?: string,"via_intermediary_id"?: string | null
+                    "account_id"?: string,"channel"?: string,"created_at"?: string,"created_by"?: string | null,"d2d_currency"?: string | null,"fx_rate"?: number | null,"id"?: string,"note"?: string | null,"price_list_id"?: string,"sent_on"?: string,"updated_at"?: string,"variant"?: string,"via_intermediary_id"?: string | null
                   }
                   Relationships: [
                     {

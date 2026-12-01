@@ -59,7 +59,7 @@ export function ListSends({ listId, sends, today, canDeleteAll, compact = false,
               <NativeSelect value={what} aria-label="What was sent" className="w-64"
                 onChange={(e) => { setWhat(e.target.value); const c = d2d.companies.find((x) => x.id === e.target.value); setRate(c?.suggested ? c.suggested.toFixed(4) : ""); }}>
                 <option value="usd">USD · FOB Hong Kong</option>
-                {d2d.companies.map((c) => <option key={c.id} value={c.id}>EUR · Door to door via {c.name}</option>)}
+                {d2d.companies.map((c) => <option key={c.id} value={c.id}>{c.currency} · Door to door via {c.name}</option>)}
               </NativeSelect>
             </label>
           ) : null}

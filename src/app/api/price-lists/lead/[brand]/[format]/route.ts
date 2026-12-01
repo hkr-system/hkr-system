@@ -9,7 +9,7 @@ import { d2dOutput } from "@/lib/price-lists/d2d-service";
 import { leadFileBase, loadLeadListDoc } from "@/lib/price-lists/lead-list";
 
 // Lead price list (Nov 24 2026): xlsx, pdf, txt, wa — admin + bd. No client name, no RMA amortization.
-// ?mode=d2d&via=<company>&rate=1.12 → the same list in EUR, door to door (the company's name is never on the file).
+// ?mode=d2d&via=<company>&rate=1.12 → the same list in EUR (or GBP, by the company), door to door (the company's name is never on the file).
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/price-lists/lead/[brand]/[format]">) {
   const { brand, format } = await ctx.params;
   const user = await getCurrentUser();
@@ -27,7 +27,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/price-lists/
     if ("error" in out) return new NextResponse(out.error, { status: 400 });
     doc.rows = out.rows; doc.meta = out.meta;
   }
-  const name = `${leadFileBase(brand, doc.meta.validFrom)}${d2d ? "_D2D-EUR" : ""}`;
+  const name = `${leadFileBase(brand, doc.meta.validFrom)}${d2d ? `_D2D-${doc.meta.currency ?? "EUR"}` : ""}`;
   if (format === "xlsx") {
     const x = await toXlsx(doc.rows, doc.meta);
     return new NextResponse(new Uint8Array(x), {

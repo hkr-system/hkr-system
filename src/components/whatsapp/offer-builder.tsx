@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { Check, Copy } from "lucide-react";
-import { offerEurPrices } from "@/app/(app)/whatsapp/offers/actions";
+import { offerD2DPrices } from "@/app/(app)/whatsapp/offers/actions";
 import type { D2DChoices } from "@/lib/price-lists/d2d-service";
 import { money2 } from "@/lib/price-lists/outputs";
-import { offerKey, offerMoney, offerText, rankDrops, type BaseRow, type OfferRegion } from "@/lib/whatsapp/offer";
+import { validRate } from "@/lib/price-lists/door-to-door";
+import { OFFER_CURRENCY, offerKey, offerMoney, offerText, rankDrops, type BaseRow, type OfferRegion } from "@/lib/whatsapp/offer";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -28,27 +29,33 @@ export function OfferBuilder({ rows, d2d }: { rows: BaseRow[]; d2d: D2DChoices }
   const [region, setRegion] = useState<OfferRegion>("eu");
   const [picked, setPicked] = useState<string[]>(() => ranked.slice(0, 3).map(offerKey));
   const [qty, setQty] = useState<Record<string, string>>({});
-  const defaultVia = d2d.companies.find((c) => /barry/i.test(c.name)) ?? d2d.companies[0];
-  const [via, setVia] = useState(defaultVia?.id ?? "");
-  const [rate, setRate] = useState(defaultVia?.suggested ? defaultVia.suggested.toFixed(4) : "");
+  // routes of the market: Europe = companies set up in EUR (Barry Trading first), UK = companies set up in GBP (Dec 1 2026)
+  const routesOf = (r: OfferRegion) => (r === "us" ? [] : d2d.companies.filter((c) => c.currency === OFFER_CURRENCY[r]));
+  const defaultOf = (r: OfferRegion) => { const l = routesOf(r); return l.find((c) => /barry/i.test(c.name)) ?? l[0]; };
+  const [via, setVia] = useState(defaultOf("eu")?.id ?? "");
+  const [rate, setRate] = useState(defaultOf("eu")?.suggested ? defaultOf("eu")!.suggested!.toFixed(4) : "");
+  const pickRoute = (id: string) => { setVia(id); const c = d2d.companies.find((x) => x.id === id); setRate(c?.suggested ? c.suggested.toFixed(4) : ""); };
   // prices of one route + rate (the key says which, so a stale answer is never shown)
   const [eurState, setEurState] = useState<{ key: string; prices: Record<string, number> | null; error: string | null } | null>(null);
   const [pending, start] = useTransition();
-  const [battery, setBattery] = useState({ eu: "", us: "" });
+  const [battery, setBattery] = useState({ eu: "", uk: "", us: "" });
   const [usAdd, setUsAdd] = useState("");
   const [edited, setEdited] = useState<{ base: string; text: string } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- read the remembered values once, after hydration (no localStorage on the server)
-  useEffect(() => { setBattery({ eu: load("battery-eu"), us: load("battery-us") }); setUsAdd(load("us-add")); }, []);
+  useEffect(() => { setBattery({ eu: load("battery-eu"), uk: load("battery-uk"), us: load("battery-us") }); setUsAdd(load("us-add")); }, []);
 
-  // EUR door-to-door prices for the chosen route and rate (computed on the server: the companies' fees stay there)
-  const eurKey = region === "eu" && via && Number(rate) > 0.5 && Number(rate) < 2 ? `${via}|${Number(rate)}` : null;
+  // door-to-door prices (EUR / GBP) for the chosen route and rate (computed on the server: the companies' fees stay there)
+  const d2dMarket = region !== "us";
+  const cur = OFFER_CURRENCY[region];
+  const route = d2d.companies.find((c) => c.id === via) ?? null;
+  const eurKey = d2dMarket && route && route.currency === cur && validRate(Number(rate)) ? `${via}|${Number(rate)}|${cur}` : null;
   useEffect(() => {
     if (!eurKey) return;
     const t = setTimeout(() => start(async () => {
-      const [v, r] = eurKey.split("|");
-      const out = await offerEurPrices(v, Number(r));
+      const [v, r, c] = eurKey.split("|");
+      const out = await offerD2DPrices(v, Number(r), c as "EUR" | "GBP");
       setEurState({ key: eurKey, prices: out.prices ?? null, error: out.error ?? null });
     }), 300);
     return () => clearTimeout(t);
@@ -57,50 +64,53 @@ export function OfferBuilder({ rows, d2d }: { rows: BaseRow[]; d2d: D2DChoices }
   const eurError = eurKey && eurState?.key === eurKey ? eurState.error : null;
 
   const add = Number(usAdd.replace(",", ".")) || 0;
-  const priceOf = (r: BaseRow) => (region === "eu" ? eur?.[offerKey(r)] ?? null : Math.round((r.price_usd + add) * 100) / 100);
+  const priceOf = (r: BaseRow) => (d2dMarket ? eur?.[offerKey(r)] ?? null : Math.round((r.price_usd + add) * 100) / 100);
   const items = ordered.filter((r) => picked.includes(offerKey(r))).flatMap((r) => {
     const p = priceOf(r);
     return p === null ? [] : [{ model: r.model, storage_gb: r.storage_gb, price: p, qty: qty[offerKey(r)] ?? "" }];
   });
-  const bat = region === "eu" ? battery.eu : battery.us;
-  const generated = offerText(region, items, bat ? `${region === "eu" ? "€" : "$"}${bat}` : region === "eu" ? "€?" : "$?");
+  const bat = battery[region];
+  const sym = cur === "EUR" ? "€" : cur === "GBP" ? "£" : "$";
+  const generated = offerText(region, items, `${sym}${bat || "?"}`);
   // a touch-up is kept until anything on the left changes (then the message is rebuilt)
   const text = edited && edited.base === generated ? edited.text : generated;
 
   const toggle = (k: string) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
   const copy = async () => { try { await navigator.clipboard.writeText(text); setCopied(text); } catch { setCopied(null); } };
-  const missing = [!bat && "the new-battery price", region === "eu" && !eur && "the route and rate", !items.length && "at least one model"].filter(Boolean);
+  const missing = [!bat && "the new-battery price", d2dMarket && !eur && "the route and rate", !items.length && "at least one model"].filter(Boolean);
+  const routes = routesOf(region);
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]" data-testid="offer-builder">
       <Card>
         <CardHeader>
           <CardTitle className="text-base">1 · Market and prices</CardTitle>
-          <CardDescription>Base list with no extra margin. Europe: EUR door to door through the route; US / LATAM: US$ + the door-to-door amount per unit.</CardDescription>
+          <CardDescription>Base list with no extra margin. Europe: EUR door to door through the route; UK: GBP door to door through the route; US / LATAM: US$ + the door-to-door amount per unit.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="flex flex-wrap items-end gap-3 text-sm">
             <label className="grid gap-1 text-xs text-muted-foreground">Market
-              <NativeSelect value={region} aria-label="Market" className="w-64" onChange={(e) => setRegion(e.target.value as OfferRegion)}>
+              <NativeSelect value={region} aria-label="Market" className="w-64"
+                onChange={(e) => { const r = e.target.value as OfferRegion; setRegion(r); const d = defaultOf(r); if (d) pickRoute(d.id); }}>
                 <option value="eu">Europe · EUR door to door</option>
+                <option value="uk">United Kingdom · GBP door to door</option>
                 <option value="us">US / LATAM · US$ door to door</option>
               </NativeSelect>
             </label>
-            {region === "eu" ? (
+            {d2dMarket ? (
               <>
                 <label className="grid gap-1 text-xs text-muted-foreground">Route
-                  <NativeSelect value={via} aria-label="Route" className="w-56"
-                    onChange={(e) => { setVia(e.target.value); const c = d2d.companies.find((x) => x.id === e.target.value); setRate(c?.suggested ? c.suggested.toFixed(4) : ""); }}>
-                    {!d2d.companies.length ? <option value="">No company set up</option> : null}
-                    {d2d.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  <NativeSelect value={route?.currency === cur ? via : ""} aria-label="Route" className="w-56" onChange={(e) => pickRoute(e.target.value)}>
+                    {!routes.length ? <option value="">No company set up in {cur}</option> : null}
+                    {routes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </NativeSelect>
                 </label>
-                <label className="grid gap-1 text-xs text-muted-foreground">Rate: 1 EUR = … USD
-                  <Input value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" className="h-9 w-28 text-right text-foreground" aria-label="EUR to USD rate" />
+                <label className="grid gap-1 text-xs text-muted-foreground">Rate: 1 {cur} = … USD
+                  <Input value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" className="h-9 w-28 text-right text-foreground" aria-label={`${cur} to USD rate`} />
                 </label>
-                <label className="grid gap-1 text-xs text-muted-foreground">New battery + € / unit
-                  <Input value={battery.eu} placeholder="e.g. 8.6" inputMode="decimal" className="h-9 w-24 text-right text-foreground" aria-label="New battery EUR"
-                    onChange={(e) => { setBattery((b) => ({ ...b, eu: e.target.value })); save("battery-eu", e.target.value); }} />
+                <label className="grid gap-1 text-xs text-muted-foreground">New battery + {sym} / unit
+                  <Input value={battery[region]} placeholder={region === "uk" ? "e.g. 7" : "e.g. 8.6"} inputMode="decimal" className="h-9 w-24 text-right text-foreground" aria-label={`New battery ${cur}`}
+                    onChange={(e) => { const v = e.target.value; setBattery((b) => ({ ...b, [region]: v })); save(`battery-${region}`, v); }} />
                 </label>
               </>
             ) : (
@@ -116,9 +126,9 @@ export function OfferBuilder({ rows, d2d }: { rows: BaseRow[]; d2d: D2DChoices }
               </>
             )}
           </div>
-          {region === "eu" ? (
+          {d2dMarket ? (
             <p className="text-xs text-muted-foreground" data-testid="offer-rate-hint">
-              {d2d.fx ? `Official ${d2d.fx.rate.toFixed(4)} (${d2d.fx.date}) − the route's spread.` : "Official rate not reachable now: type it."}
+              {!routes.length ? `No company has a door-to-door set-up in ${cur} yet (admin: Settings → Intermediaries & clearance).` : route?.official ? `Official ${route.official.rate.toFixed(4)} (${route.official.date}) − the route's spread.` : "Official rate not reachable now: type it."}
               {pending ? " Calculating…" : ""}{eurError ? <span className="text-destructive"> {eurError}</span> : null}
             </p>
           ) : null}
@@ -141,7 +151,7 @@ export function OfferBuilder({ rows, d2d }: { rows: BaseRow[]; d2d: D2DChoices }
                       <TableCell className={cn("text-right", r.drop ? "font-medium text-emerald-700" : "text-muted-foreground")}>
                         {r.drop ? `▼ -${money2(r.drop)}` : r.prev_price_usd !== null && r.price_usd > r.prev_price_usd ? <span className="text-hkr-action">▲ +{money2(r.price_usd - r.prev_price_usd)}</span> : "—"}
                       </TableCell>
-                      <TableCell className="text-right">{p === null ? "—" : offerMoney(p, region === "eu" ? "EUR" : "USD")}</TableCell>
+                      <TableCell className="text-right">{p === null ? "—" : offerMoney(p, cur)}</TableCell>
                       <TableCell>{on ? <Input value={qty[k] ?? ""} onChange={(e) => setQty((q) => ({ ...q, [k]: e.target.value }))} placeholder="e.g. 1000" className="h-8 w-24" aria-label={`Quantity ${r.model} ${r.storage_gb}GB`} /> : null}</TableCell>
                     </TableRow>
                   );

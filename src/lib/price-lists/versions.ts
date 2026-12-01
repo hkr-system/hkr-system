@@ -16,7 +16,7 @@ export const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", ema
 
 /** Last send per account + brand (RLS scopes the accounts). Key `${accountId}:${brand}`. */
 export async function loadLastSends(db: Db, accountIds?: string[]): Promise<Map<string, SentInfo>> {
-  let q = db.from("price_list_sends").select("price_list_id, account_id, sent_on, channel, created_at, variant, fx_rate, intermediaries(name), price_lists(version, brand)")
+  let q = db.from("price_list_sends").select("price_list_id, account_id, sent_on, channel, created_at, variant, fx_rate, d2d_currency, intermediaries(name), price_lists(version, brand)")
     .order("sent_on", { ascending: false }).order("created_at", { ascending: false }).limit(5000);
   if (accountIds) q = q.in("account_id", accountIds.length ? accountIds : ["00000000-0000-0000-0000-000000000000"]);
   const { data } = await q;
@@ -65,11 +65,11 @@ export async function loadSentSummaries(db: Db): Promise<Record<string, string>>
   return Object.fromEntries(Object.entries(out).map(([a, t]) => [a, t.sort().join(" · ")]));
 }
 
-/** "USD" or "EUR door to door via X @ 1.1200" for a recorded send (staff screens only — never on the client's file). */
-export function sendWhat(s: { variant?: string | null; fx_rate?: number | null; intermediaries?: unknown }) {
+/** "USD" or "EUR door to door via X @ 1.1200" (GBP for the UK) for a recorded send (staff screens only — never on the client's file). */
+export function sendWhat(s: { variant?: string | null; fx_rate?: number | null; d2d_currency?: string | null; intermediaries?: unknown }) {
   if (s.variant !== "d2d") return "USD";
   const via = (s.intermediaries as { name: string } | null)?.name;
-  return `EUR door to door${via ? ` via ${via}` : ""}${s.fx_rate ? ` @ ${Number(s.fx_rate).toFixed(4)}` : ""}`;
+  return `${s.d2d_currency ?? "EUR"} door to door${via ? ` via ${via}` : ""}${s.fx_rate ? ` @ ${Number(s.fx_rate).toFixed(4)}` : ""}`;
 }
 
 // Price list state of every client (Gabriel, Nov 19 2026): dashboard tile + Price lists → Client lists filter. Active and onboarding

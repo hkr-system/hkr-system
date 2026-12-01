@@ -65,7 +65,7 @@ export default async function PriceListPage({ params }: PageProps<"/price-lists/
   const [prevRows, { data: filed }, { data: sendRows }, { data: people }, { data: bases }, d2d] = await Promise.all([
     prev ? loadRows(db, prev.id) : Promise.resolve([]),
     db.from("files").select("id, file_name").eq("owner_table", "price_lists").eq("owner_id", id).order("file_name"),
-    isBase ? Promise.resolve({ data: [] }) : db.from("price_list_sends").select("id, sent_on, channel, note, created_by, variant, fx_rate, intermediaries(name)").eq("price_list_id", id).order("sent_on", { ascending: false }),
+    isBase ? Promise.resolve({ data: [] }) : db.from("price_list_sends").select("id, sent_on, channel, note, created_by, variant, fx_rate, d2d_currency, intermediaries(name)").eq("price_list_id", id).order("sent_on", { ascending: false }),
     db.from("profiles").select("user_id, full_name, email"),
     l.base_list_id ? db.rpc("price_list_base_versions") : Promise.resolve({ data: [] }),
     loadD2DChoices(db, l.account_id),

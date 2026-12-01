@@ -1,6 +1,6 @@
 import "server-only";
 import { Document, Image, Page, Polygon, StyleSheet, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
-import { groupRows, hasComparison, moneyIn, priceChange, signedMoney, termsOf, type OutMeta, type OutRow } from "./outputs";
+import { groupRows, hasComparison, moneyIn, priceChange, signedMoney, termsOf, type OutCurrency, type OutMeta, type OutRow } from "./outputs";
 import { fmtDate } from "./outputs";
 
 // Client price list PDF with HKR identity (navy type, red only as a thin accent — brand tokens).
@@ -20,7 +20,7 @@ const s = StyleSheet.create({
 // ▼ green / ▲ red vs the previous version (Nov 24 2026). Helvetica has no triangle glyphs: they are drawn.
 const GREEN = "#047857";
 const RED = "#c00000";
-function Change({ r, cur }: { r: OutRow; cur: "USD" | "EUR" | undefined }) {
+function Change({ r, cur }: { r: OutRow; cur: OutCurrency | undefined }) {
   const c = priceChange(r);
   if (!c) return <View style={{ width: 70 }} />;
   if (c.dir === "new") return <Text style={{ width: 70, textAlign: "right", color: "#6b7280", fontSize: 8.5 }}>new</Text>;

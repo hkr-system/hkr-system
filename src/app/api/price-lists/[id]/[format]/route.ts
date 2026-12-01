@@ -8,7 +8,7 @@ import { d2dOutput } from "@/lib/price-lists/d2d-service";
 
 // "Get price list" (brief Phase 6 item 6): xlsx (iPhonePrices format), pdf, txt, wa (WhatsApp text).
 // Read with the user's session: RLS decides (base list = admin only; bd = approved lists of own accounts).
-// ?mode=d2d&via=<company>&rate=1.12 → the same list in EUR, door to door (EU clients, Nov 18 2026)
+// ?mode=d2d&via=<company>&rate=1.12 → the same list in EUR (or GBP, by the company), door to door (EU clients, Nov 18 2026)
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/price-lists/[id]/[format]">) {
   const { id, format } = await ctx.params;
   const user = await getCurrentUser();
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/price-lists/
     doc.rows = out.rows; doc.meta = out.meta;
   }
   const d2d = q.get("mode") === "d2d";
-  const name = `${listFileBase(doc.code, doc.list.valid_from, doc.list.brand)}${d2d ? "_D2D-EUR" : ""}${doc.list.status === "draft" ? "_DRAFT" : ""}`;
+  const name = `${listFileBase(doc.code, doc.list.valid_from, doc.list.brand)}${d2d ? `_D2D-${doc.meta.currency ?? "EUR"}` : ""}${doc.list.status === "draft" ? "_DRAFT" : ""}`;
   if (format === "xlsx") {
     const x = await toXlsx(doc.rows, doc.meta);
     return new NextResponse(new Uint8Array(x), {

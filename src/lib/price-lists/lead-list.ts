@@ -2,9 +2,7 @@ import "server-only";
 import type { createClient } from "@/lib/supabase/server";
 import type { Brand } from "@/lib/brands";
 import { todayIn } from "@/lib/format";
-import { getEurUsd } from "./fx";
-import { effectiveRate, parseD2D } from "./door-to-door";
-import type { D2DChoices } from "./d2d-service";
+import { loadD2DCompanies, type D2DChoices } from "./d2d-service";
 import type { OutMeta, OutRow } from "./outputs";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
@@ -31,12 +29,7 @@ export async function loadLeadListDoc(db: Db, brand: Brand): Promise<{ rows: Out
 
 /** Door-to-door choices for a lead list: every company with an active set-up (no client market to check). */
 export async function loadLeadD2DChoices(db: Db): Promise<D2DChoices> {
-  const [{ data: ims }, fx] = await Promise.all([db.from("intermediaries").select("id, name, d2d").order("name"), getEurUsd()]);
-  const companies = (ims ?? []).flatMap((i) => {
-    const c = parseD2D(i.d2d);
-    return c?.enabled ? [{ id: i.id, name: i.name, spread: c.fx_spread, suggested: fx ? effectiveRate(fx.rate, c.fx_spread) : null }] : [];
-  });
-  return { eligible: true, companies, fx };
+  return { eligible: true, companies: await loadD2DCompanies(db) };
 }
 
 export const leadFileBase = (brand: Brand, date: string) => `HKR_PL${brand === "samsung" ? "-SAMSUNG" : ""}_${date}`;

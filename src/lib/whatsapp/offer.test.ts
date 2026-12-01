@@ -31,6 +31,16 @@ describe("offer", () => {
     expect(t).toContain("🚚 Door to door price (NL/IT route)");
     expect(t).not.toContain("youtube");
   });
+  it("UK: the EU text with 🇬🇧, UK door-to-door and prices in GBP", () => {
+    const t = offerText("uk", [{ model: "iPhone 15", storage_gb: 256, price: 352, qty: "800" }, { model: "iPhone 14", storage_gb: 128, price: 251.4, qty: "" }], "£7");
+    expect(t.split("\n")[0]).toBe("*HK Refurbished Stock — Special Volume Deal 🇬🇧*");
+    expect(t).toContain("— +£7/unit");
+    expect(t).toContain("📦 *Landed price, UK door-to-door:*");
+    expect(t).toContain("▪️ iPhone 15 256GB — 800 pcs @ *£352*\n▪️ iPhone 14 128GB @ *£251.40*");
+    expect(t).toContain("🚚 Door to door price (UK route)");
+    expect(t).not.toContain("youtube");
+    expect(offerMoney(1234.5, "GBP")).toBe("£1,234.50");
+  });
   it("US / LATAM: US$ prices and the fair videos at the end", () => {
     const t = offerText("us", [{ model: "iPhone 16 Plus", storage_gb: 128, price: 567, qty: "1000" }], "$10");
     expect(t).toContain("Special Volume Deal US");

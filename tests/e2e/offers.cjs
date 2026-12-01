@@ -86,6 +86,32 @@ const money = (n, s) => { const r = r2(n); return Number.isInteger(r) ? `${s}${r
   check((await p.locator('input[aria-label="New battery GBP"]').inputValue()) === '7', 'UK battery price remembered too');
   await p.close();
 
+  // Samsung (Dec 1 2026): Samsung US base, US / LATAM and UK only, no battery / SIM lines
+  const sp = await b.newPage({ viewport: { width: 1400, height: 1000 } });
+  await login(sp, 'gabriel.demo@hk-refurbished-stock.com');
+  await sp.goto(`${BASE}/whatsapp/offers?brand=samsung`); await sp.waitForSelector('[data-testid=offer-builder]', { timeout: 60000 });
+  const { data: sb } = await admin.from('price_lists').select('id').is('account_id', null).eq('brand', 'samsung').eq('status', 'approved').single();
+  const { data: srows } = await admin.from('price_list_rows').select('model, storage_gb, price_usd').eq('price_list_id', sb.id).order('sort_order');
+  check((await sp.locator('[data-testid=offer-row]').count()) === srows.length, `Samsung: the Samsung base rows (${srows.length})`);
+  check(JSON.stringify(await sp.locator('select[aria-label=Market] option').evaluateAll((o) => o.map((x) => x.value))) === '["us","uk"]', 'Samsung: markets US / LATAM and UK only');
+  check((await sp.locator('input[aria-label="New battery USD"]').count()) === 0, 'Samsung: no battery price to type');
+  const s0 = srows[0];
+  await sp.locator(`input[aria-label="Offer ${s0.model} ${s0.storage_gb}GB"]`).check();
+  await sp.fill('input[aria-label="US door to door per unit"]', '12');
+  await sp.waitForFunction((t) => document.querySelector('[data-testid=offer-text]')?.value.includes(t), `▪️ ${s0.model} ${s0.storage_gb}GB @ *`, { timeout: 30000 });
+  const st = await sp.locator('[data-testid=offer-text]').inputValue();
+  check(st.includes('Samsung US version') && !st.includes('Battery') && !st.includes('Physical SIM') && st.includes(`▪️ ${s0.model} ${s0.storage_gb}GB @ *${money(Number(s0.price_usd) + 12, '$')}*`),
+    `Samsung US: "Samsung US version", no battery lines, ${s0.model} ${s0.storage_gb}GB @ ${money(Number(s0.price_usd) + 12, '$')}`);
+  await sp.locator('select[aria-label=Market]').selectOption('uk');
+  await sp.locator('select[aria-label=Route]').selectOption({ label: 'UK Route Test' });
+  await sp.fill('input[aria-label="GBP to USD rate"]', '1.3');
+  const sg = r2(Number(s0.price_usd) / 1.3); const sg0 = money(sg + (sg <= 150 ? 3 : 9) + 1, '£');
+  await sp.waitForFunction((t) => document.querySelector('[data-testid=offer-text]')?.value.includes(t), `@ *${sg0}*`, { timeout: 30000 }).catch(() => {});
+  const su = await sp.locator('[data-testid=offer-text]').inputValue();
+  check(su.includes('🇬🇧') && su.includes(`▪️ ${s0.model} ${s0.storage_gb}GB @ *${sg0}*`) && !su.includes('Battery') && (await sp.locator('[data-testid=offer-missing]').count()) === 0,
+    `Samsung UK: ${s0.model} ${s0.storage_gb}GB @ ${sg0}, nothing missing`);
+  await sp.close();
+
   const q = await b.newPage({ viewport: { width: 1280, height: 900 } });
   await login(q, 'yessica.demo@hk-refurbished-stock.com');
   await q.goto(`${BASE}/whatsapp/offers`); await q.waitForSelector('[data-testid=offer-builder]', { timeout: 60000 });

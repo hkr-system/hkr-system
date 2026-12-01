@@ -6,7 +6,7 @@ import { offerD2DPrices } from "@/app/(app)/whatsapp/offers/actions";
 import type { D2DChoices } from "@/lib/price-lists/d2d-service";
 import { money2 } from "@/lib/price-lists/outputs";
 import { validRate } from "@/lib/price-lists/door-to-door";
-import { OFFER_CURRENCY, offerKey, offerMoney, offerText, rankDrops, type BaseRow, type OfferRegion } from "@/lib/whatsapp/offer";
+import { OFFER_CURRENCY, OFFER_REGIONS, offerKey, offerMoney, offerText, rankDrops, type BaseRow, type OfferBrand, type OfferRegion } from "@/lib/whatsapp/offer";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -19,21 +19,25 @@ import { cn } from "@/lib/utils";
 const load = (k: string) => { try { return localStorage.getItem(`hkr-offer:${k}`) ?? ""; } catch { return ""; } };
 const save = (k: string, v: string) => { try { localStorage.setItem(`hkr-offer:${k}`, v); } catch { /* storage blocked */ } };
 
-export function OfferBuilder({ rows, d2d }: { rows: BaseRow[]; d2d: D2DChoices }) {
+const REGION_LABEL: Record<OfferRegion, string> = { eu: "Europe · EUR door to door", uk: "United Kingdom · GBP door to door", us: "US / LATAM · US$ door to door" };
+
+export function OfferBuilder({ rows, d2d, brand = "iphone" }: { rows: BaseRow[]; d2d: D2DChoices; brand?: OfferBrand }) {
+  const samsung = brand === "samsung";
+  const regions = OFFER_REGIONS[brand];
   const ranked = useMemo(() => rankDrops(rows), [rows]);
   // drops first (biggest first), then every other model so any can be added
   const ordered = useMemo(() => {
     const keys = new Set(ranked.map(offerKey));
     return [...ranked, ...rows.filter((r) => !keys.has(offerKey(r))).map((r) => ({ ...r, drop: null as number | null }))];
   }, [ranked, rows]);
-  const [region, setRegion] = useState<OfferRegion>("eu");
+  const [region, setRegion] = useState<OfferRegion>(regions[0]);
   const [picked, setPicked] = useState<string[]>(() => ranked.slice(0, 3).map(offerKey));
   const [qty, setQty] = useState<Record<string, string>>({});
   // routes of the market: Europe = companies set up in EUR (Barry Trading first), UK = companies set up in GBP (Dec 1 2026)
   const routesOf = (r: OfferRegion) => (r === "us" ? [] : d2d.companies.filter((c) => c.currency === OFFER_CURRENCY[r]));
   const defaultOf = (r: OfferRegion) => { const l = routesOf(r); return l.find((c) => /barry/i.test(c.name)) ?? l[0]; };
-  const [via, setVia] = useState(defaultOf("eu")?.id ?? "");
-  const [rate, setRate] = useState(defaultOf("eu")?.suggested ? defaultOf("eu")!.suggested!.toFixed(4) : "");
+  const [via, setVia] = useState(defaultOf(regions[0])?.id ?? "");
+  const [rate, setRate] = useState(defaultOf(regions[0])?.suggested ? defaultOf(regions[0])!.suggested!.toFixed(4) : "");
   const pickRoute = (id: string) => { setVia(id); const c = d2d.companies.find((x) => x.id === id); setRate(c?.suggested ? c.suggested.toFixed(4) : ""); };
   // prices of one route + rate (the key says which, so a stale answer is never shown)
   const [eurState, setEurState] = useState<{ key: string; prices: Record<string, number> | null; error: string | null } | null>(null);
@@ -55,11 +59,11 @@ export function OfferBuilder({ rows, d2d }: { rows: BaseRow[]; d2d: D2DChoices }
     if (!eurKey) return;
     const t = setTimeout(() => start(async () => {
       const [v, r, c] = eurKey.split("|");
-      const out = await offerD2DPrices(v, Number(r), c as "EUR" | "GBP");
+      const out = await offerD2DPrices(v, Number(r), c as "EUR" | "GBP", brand);
       setEurState({ key: eurKey, prices: out.prices ?? null, error: out.error ?? null });
     }), 300);
     return () => clearTimeout(t);
-  }, [eurKey]);
+  }, [eurKey, brand]);
   const eur = eurKey && eurState?.key === eurKey ? eurState.prices : null;
   const eurError = eurKey && eurState?.key === eurKey ? eurState.error : null;
 
@@ -71,13 +75,13 @@ export function OfferBuilder({ rows, d2d }: { rows: BaseRow[]; d2d: D2DChoices }
   });
   const bat = battery[region];
   const sym = cur === "EUR" ? "€" : cur === "GBP" ? "£" : "$";
-  const generated = offerText(region, items, `${sym}${bat || "?"}`);
+  const generated = offerText(region, items, `${sym}${bat || "?"}`, brand);
   // a touch-up is kept until anything on the left changes (then the message is rebuilt)
   const text = edited && edited.base === generated ? edited.text : generated;
 
   const toggle = (k: string) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
   const copy = async () => { try { await navigator.clipboard.writeText(text); setCopied(text); } catch { setCopied(null); } };
-  const missing = [!bat && "the new-battery price", d2dMarket && !eur && "the route and rate", !items.length && "at least one model"].filter(Boolean);
+  const missing = [!samsung && !bat && "the new-battery price", d2dMarket && !eur && "the route and rate", !items.length && "at least one model"].filter(Boolean);
   const routes = routesOf(region);
 
   return (
@@ -85,16 +89,14 @@ export function OfferBuilder({ rows, d2d }: { rows: BaseRow[]; d2d: D2DChoices }
       <Card>
         <CardHeader>
           <CardTitle className="text-base">1 · Market and prices</CardTitle>
-          <CardDescription>Base list with no extra margin. Europe: EUR door to door through the route; UK: GBP door to door through the route; US / LATAM: US$ + the door-to-door amount per unit.</CardDescription>
+          <CardDescription>{samsung ? "Samsung US base list" : "Base list"} with no extra margin. {samsung ? "" : "Europe: EUR door to door through the route; "}UK: GBP door to door through the route; US / LATAM: US$ + the door-to-door amount per unit.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="flex flex-wrap items-end gap-3 text-sm">
             <label className="grid gap-1 text-xs text-muted-foreground">Market
               <NativeSelect value={region} aria-label="Market" className="w-64"
                 onChange={(e) => { const r = e.target.value as OfferRegion; setRegion(r); const d = defaultOf(r); if (d) pickRoute(d.id); }}>
-                <option value="eu">Europe · EUR door to door</option>
-                <option value="uk">United Kingdom · GBP door to door</option>
-                <option value="us">US / LATAM · US$ door to door</option>
+                {regions.map((r) => <option key={r} value={r}>{REGION_LABEL[r]}</option>)}
               </NativeSelect>
             </label>
             {d2dMarket ? (
@@ -108,10 +110,12 @@ export function OfferBuilder({ rows, d2d }: { rows: BaseRow[]; d2d: D2DChoices }
                 <label className="grid gap-1 text-xs text-muted-foreground">Rate: 1 {cur} = … USD
                   <Input value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" className="h-9 w-28 text-right text-foreground" aria-label={`${cur} to USD rate`} />
                 </label>
-                <label className="grid gap-1 text-xs text-muted-foreground">New battery + {sym} / unit
-                  <Input value={battery[region]} placeholder={region === "uk" ? "e.g. 7" : "e.g. 8.6"} inputMode="decimal" className="h-9 w-24 text-right text-foreground" aria-label={`New battery ${cur}`}
-                    onChange={(e) => { const v = e.target.value; setBattery((b) => ({ ...b, [region]: v })); save(`battery-${region}`, v); }} />
-                </label>
+                {!samsung ? (
+                  <label className="grid gap-1 text-xs text-muted-foreground">New battery + {sym} / unit
+                    <Input value={battery[region]} placeholder={region === "uk" ? "e.g. 7" : "e.g. 8.6"} inputMode="decimal" className="h-9 w-24 text-right text-foreground" aria-label={`New battery ${cur}`}
+                      onChange={(e) => { const v = e.target.value; setBattery((b) => ({ ...b, [region]: v })); save(`battery-${region}`, v); }} />
+                  </label>
+                ) : null}
               </>
             ) : (
               <>
@@ -119,10 +123,12 @@ export function OfferBuilder({ rows, d2d }: { rows: BaseRow[]; d2d: D2DChoices }
                   <Input value={usAdd} placeholder="e.g. 12" inputMode="decimal" className="h-9 w-28 text-right text-foreground" aria-label="US door to door per unit"
                     onChange={(e) => { setUsAdd(e.target.value); save("us-add", e.target.value); }} />
                 </label>
-                <label className="grid gap-1 text-xs text-muted-foreground">New battery + US$ / unit
-                  <Input value={battery.us} placeholder="e.g. 10" inputMode="decimal" className="h-9 w-24 text-right text-foreground" aria-label="New battery USD"
-                    onChange={(e) => { setBattery((b) => ({ ...b, us: e.target.value })); save("battery-us", e.target.value); }} />
-                </label>
+                {!samsung ? (
+                  <label className="grid gap-1 text-xs text-muted-foreground">New battery + US$ / unit
+                    <Input value={battery.us} placeholder="e.g. 10" inputMode="decimal" className="h-9 w-24 text-right text-foreground" aria-label="New battery USD"
+                      onChange={(e) => { setBattery((b) => ({ ...b, us: e.target.value })); save("battery-us", e.target.value); }} />
+                  </label>
+                ) : null}
               </>
             )}
           </div>

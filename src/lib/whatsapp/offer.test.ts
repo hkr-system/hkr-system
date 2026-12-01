@@ -41,6 +41,18 @@ describe("offer", () => {
     expect(t).not.toContain("youtube");
     expect(offerMoney(1234.5, "GBP")).toBe("£1,234.50");
   });
+  it("Samsung: no battery or SIM lines, 'Samsung US version'; US keeps the videos, UK in GBP", () => {
+    const us = offerText("us", [{ model: "S24 Ultra", storage_gb: 256, price: 512, qty: "500" }], "$10", "samsung");
+    expect(us).toContain('🆕 *A+++ "New Grade"* | 📱 Samsung US version');
+    expect(us).not.toContain("Battery");
+    expect(us).not.toContain("Physical SIM");
+    expect(us).toContain("▪️ S24 Ultra 256GB — 500 pcs @ *$512*");
+    expect(us).toContain("CBM Brazil 2025");
+    const uk = offerText("uk", [{ model: "S23", storage_gb: 128, price: 210.5, qty: "" }], "", "samsung");
+    expect(uk.split("\n")[0]).toBe("*HK Refurbished Stock — Special Volume Deal 🇬🇧*");
+    expect(uk).toContain("▪️ S23 128GB @ *£210.50*");
+    expect(uk).not.toContain("Battery");
+  });
   it("US / LATAM: US$ prices and the fair videos at the end", () => {
     const t = offerText("us", [{ model: "iPhone 16 Plus", storage_gb: 128, price: 567, qty: "1000" }], "$10");
     expect(t).toContain("Special Volume Deal US");

@@ -759,7 +759,8 @@ gabriel.demo@ (admin), yessica.demo@ (bd), arslan.demo@ (bd, no accounts), atrey
   pgTAP `27_door_to_door_gbp`; e2e `tests/e2e/door-to-door.cjs` (ASR in GBP) and `tests/e2e/offers.cjs` (UK).
 - Samsung offers (Dec 1 2026): Offers → tabs iPhone · "Samsung (US version)" (`?brand=samsung`) = the Samsung US base (rpc
   `offer_base_prices('samsung')`), markets US / LATAM and UK only (`OFFER_REGIONS`); same top-3 US$ drops; the iPhone text without
-  "80%+ Battery Health", the battery line and "Physical SIM" — `🆕 *A+++ "New Grade"* | 📱 Samsung US version` instead.
+  "80%+ Battery Health", the battery line and "Physical SIM" — `🆕 *A+++ "New Grade"* | 📱 Samsung US version` instead, and in place of the
+  battery lines "✅ No aftermarket screen", "✅ No fake parts", "✅ All screens original reglassed".
 
 ## Shipping, customs, other charges; mixed payments (Gabriel, Nov 4 2026)
 

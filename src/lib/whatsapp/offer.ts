@@ -5,7 +5,7 @@
 export type OfferRegion = "eu" | "uk" | "us";
 export const OFFER_CURRENCY = { eu: "EUR", uk: "GBP", us: "USD" } as const;
 // Samsung offers (Gabriel, Dec 1 2026): the Samsung US base, for US / LATAM and the UK only; the iPhone text without the battery
-// and SIM lines, "Samsung US version" instead.
+// and SIM lines, "Samsung US version" instead, plus the screen / parts lines.
 export type OfferBrand = "iphone" | "samsung";
 export const OFFER_REGIONS: Record<OfferBrand, OfferRegion[]> = { iphone: ["eu", "uk", "us"], samsung: ["us", "uk"] };
 export type BaseRow = { model: string; storage_gb: number; note: string | null; price_usd: number; prev_price_usd: number | null };
@@ -42,6 +42,9 @@ const VIDEOS_US = [
   "https://www.youtube.com/watch?v=YvvddcxhQh4",
 ];
 
+// Samsung only (Gabriel, Dec 1 2026): where the iPhone text has the battery lines
+const SAMSUNG_PARTS = ["✅ No aftermarket screen", "✅ No fake parts", "✅ All screens original reglassed"];
+
 /** The broadcast text. battery = what follows "+" on the battery line (e.g. "€8.6", "£7" or "$10"); not used for Samsung. */
 export function offerText(region: OfferRegion, items: OfferItem[], battery: string, brand: OfferBrand = "iphone"): string {
   const samsung = brand === "samsung";
@@ -54,7 +57,7 @@ export function offerText(region: OfferRegion, items: OfferItem[], battery: stri
     "",
     samsung ? '🆕 *A+++ "New Grade"* | 📱 Samsung US version' : '🆕 *A+++ "New Grade"* | 📲 Physical SIM',
     "━━━━━━━━━━━━━━━",
-    ...(samsung ? [] : ["✅ 80%+ Battery Health", `🔋 New Battery 100%, 0 Cycles available — +${battery.trim()}/unit`]),
+    ...(samsung ? SAMSUNG_PARTS : ["✅ 80%+ Battery Health", `🔋 New Battery 100%, 0 Cycles available — +${battery.trim()}/unit`]),
     "✅ All like new",
     "✅ All colors & capacities available",
     "✅ 0 error messages or Unknown part messages",

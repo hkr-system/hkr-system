@@ -44,6 +44,7 @@ describe("offer", () => {
   it("Samsung: no battery or SIM lines, 'Samsung US version'; US keeps the videos, UK in GBP", () => {
     const us = offerText("us", [{ model: "S24 Ultra", storage_gb: 256, price: 512, qty: "500" }], "$10", "samsung");
     expect(us).toContain('🆕 *A+++ "New Grade"* | 📱 Samsung US version');
+    expect(us).toContain("━━━━━━━━━━━━━━━\n✅ No aftermarket screen\n✅ No fake parts\n✅ All screens original reglassed\n✅ All like new");
     expect(us).not.toContain("Battery");
     expect(us).not.toContain("Physical SIM");
     expect(us).toContain("▪️ S24 Ultra 256GB — 500 pcs @ *$512*");

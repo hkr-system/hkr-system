@@ -113,7 +113,7 @@ function Row({ f, history, older, names, role, accountId, accountCode, timezone,
         {mode === "archive" ? (
           <span className="mt-1 flex flex-wrap items-center gap-2">
             <Input value={text} onChange={(e) => setText(e.target.value)} className="h-8 w-72" aria-label="Why archive it" placeholder="Why? e.g. duplicate of the order copy" autoFocus />
-            <Button size="xs" disabled={busy || !text.trim()} onClick={() => run(() => archiveFile(f.id, text))}>Archive</Button>
+            <Button size="xs" disabled={busy || !text.trim()} onClick={() => run(() => archiveFile(f.id, text))} data-testid="file-archive-confirm">Archive</Button>
             <Button size="xs" variant="ghost" onClick={() => setMode(null)}>Cancel</Button>
           </span>
         ) : null}

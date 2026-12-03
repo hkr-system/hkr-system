@@ -30,7 +30,7 @@ export function CollectionsTable({ rows, intermediaries, isAdmin, settledOn }: {
   const [error, setError] = useState("");
   if (!rows.length) return null;
   const name = (id: string) => intermediaries.find((i) => i.id === id)?.name ?? "the intermediary";
-  const held = rows.filter((r) => !r.settled_payment_id).reduce((t, r) => t + Number(r.amount_usd), 0);
+  const held = rows.filter((r) => r.status === "confirmed" && !r.settled_payment_id).reduce((t, r) => t + Number(r.amount_usd), 0);
   const run = (fn: () => Promise<ActionState>) => start(async () => { const r = await fn(); setError(r.error ?? ""); router.refresh(); });
   return (
     <div className="overflow-x-auto rounded-lg border border-amber-200" data-testid="collections">

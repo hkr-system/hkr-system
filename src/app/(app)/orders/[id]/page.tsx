@@ -93,7 +93,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   // (settled ones too: the client paid them, the settlement then counts as a received balance)
   const collDeposit = coll.filter((c) => c.type === "deposit").reduce((t, c) => t + Number(c.amount_usd), 0);
   const collBalance = coll.filter((c) => c.type !== "deposit").reduce((t, c) => t + Number(c.amount_usd), 0);
-  const held = (collections ?? []).filter((c) => !c.settled_payment_id).reduce((t, c) => t + Number(c.amount_usd), 0);
+  const held = coll.filter((c) => !c.settled_payment_id).reduce((t, c) => t + Number(c.amount_usd), 0);
   const dueDeposit = Math.max(0, cents(Number(ov.deposit_payable) - Number(ov.deposit_confirmed) - collDeposit));
   const dueBalance = Math.max(0, cents(Number(ov.payable_total) - Number(ov.deposit_payable) - Number(ov.balance_confirmed) - collBalance
     - Math.max(0, collDeposit - Math.max(0, Number(ov.deposit_payable) - Number(ov.deposit_confirmed)))));

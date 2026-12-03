@@ -226,6 +226,7 @@ fixtures/                  (from Phase 3) real templates and sample files given 
 | `node tests/e2e/door-to-door.cjs` | Door-to-door EUR lists (after db:reset): set-up in Settings, EU list in EUR without the company name, Mark as sent, LATAM none |
 | `node tests/e2e/invoices.cjs` | Invoices browser test (after db:reset): issuer settings, draft, approve, sent files, reopen, roles |
 | `node tests/e2e/dashboard.cjs` | Phase 5 browser test (after db:reset): dashboard per role, daily report + reminders, Thursday/RMA ask queues, escalations |
+| `node tests/e2e/feedback.cjs` | Atreyi's feedback (after db:reset): value date, files rename/replace/archive, corrections, intermediary collections, historical bases, client code |
 | `node tests/e2e/whatsapp.cjs` | Phase 2 browser test (after db:reset, with `npx supabase functions serve --env-file supabase/functions/.env`) |
 
 Docker in Claude's cloud workspace: start it with `dockerd > /tmp/dockerd.log 2>&1 &` before `db:start`.
@@ -761,6 +762,38 @@ gabriel.demo@ (admin), yessica.demo@ (bd), arslan.demo@ (bd, no accounts), atrey
   `offer_base_prices('samsung')`), markets US / LATAM and UK only (`OFFER_REGIONS`); same top-3 US$ drops; the iPhone text without
   "80%+ Battery Health", the battery line and "Physical SIM" — `🆕 *A+++ "New Grade"* | 📱 Samsung US version` instead, and in place of the
   battery lines "✅ No aftermarket screen", "✅ No fake parts", "✅ All screens original reglassed".
+
+## Atreyi's feedback (Gabriel, Dec 3 2026)
+
+- Bank value date: `payments.received_at` is no longer filled with today — empty = "Not verified yet"; the ledger shows it apart
+  from "recorded <HK date>" (created_at); the admin writes it from the statement (date box on the row: sent with "Confirm credit",
+  or saved on blur on a confirmed payment, action setPaymentValueDate). Nothing in SQL reads received_at (cash cycle uses confirmed_at).
+- Files: Rename · Replace (FileUpload → registerFile → rpc `file_replace`: old archived "Replaced by …", payment proofs follow the new
+  version) · Archive (reason required) · Restore (admin). Nothing deleted. Rules in rpc `file_can_manage`: admin + account specialist;
+  INV-HK, CN, PL admin only; bd none. History in `file_events` (readable with the account) + order timeline. Archived files are hidden
+  (Show archived), never in the portal (`portal_files`), never count as the client LABEL (`order_overview.label_ok`).
+  UI `components/files/managed-files.tsx` on order Documents and account Files. pgTAP `28_files_value_date`.
+- Client code: the account specialist may change it too (`accounts_guard`); issued documents keep the old code.
+- Corrections: table `corrections` (order notes = order_events kind note, escalations); author of the original or admin; never
+  edited; the note shows "Superseded by a correction", the escalation "Corrected" + the corrections in the copy text; admins get a
+  bell for escalation corrections. `components/corrections/corrections.tsx`, action `(app)/corrections-actions.ts`. pgTAP `29_corrections`.
+- Collected by the intermediary (`intermediary_collections`; the word is "intermediary", never a company name): the client paid
+  Barry Trading / Global Connect / PGS / Galimix…; HKR has NOT received it — never counted as received (Received / Still due / to
+  collect stay on payments). USD part of our invoice it covers + original EUR/GBP amount and the intermediary's rate/date/source as a
+  REFERENCE only (Gabriel: our USD invoice must arrive complete whatever their rate and fees). Anyone with the account records, admin
+  confirms (bell + Sales counter). Confirmed DEPOSIT → order Deposit paid (`collections_after_write`, `orders_status_guard`,
+  `orders_deposit_paid_auto`); a collected BALANCE never allows Balance paid — goods ship only when the USD reach HK (Gabriel).
+  Settlement = a normal payment "Paid by" the intermediary (`payments.paid_by_intermediary_id`): a balance expects everything still
+  due (`payments_settlement_expected`); confirming it settles the collections (`payments_settle_collections`). A short settlement =
+  the intermediary owes it ("Still due · owed by X"). Order indicators: "Held by the intermediary (not received)". pgTAP `30_intermediary_collections`.
+- Historical orders (`orders.historical`, badge): imported "Closed — already paid" + marked by hand (admin + specialist,
+  `orders_historical_guard`). No client list link (lines unlinked; `order_lines_a_historical_guard`); base per line = base list in
+  force on the order date (`base_list_at`, `order_historical_bases`; `order_lines_finance.base_source` list | base_at_date | typed).
+  Admin, specialist and the bd of the account read (rpc `historical_base_prices`) and correct it (rpc `historical_set_base`, reason
+  required, log `base_price_changes`) — Gabriel: they adjust the historical base, never see margin / finance. pgTAP `31_historical_bases`.
+- Imported Excel invoice still unpaid: a NEW system invoice `<code>-INV-NN` (Gabriel confirmed; old numbers say nothing about client/order).
+- e2e `tests/e2e/feedback.cjs`. In `next dev` the dev-tools badge can cover the portal's sticky "Send RMA request" at phone width
+  (rmas.cjs) — run that test against `npm run build && npm start`.
 
 ## Shipping, customs, other charges; mixed payments (Gabriel, Nov 4 2026)
 

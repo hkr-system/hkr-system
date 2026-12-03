@@ -244,7 +244,8 @@ async function finishImport(db: Awaited<ReturnType<typeof createClient>>, fd: Fo
   const { data: o } = await db.from("orders").select("number, total_usd, payment_method, order_date, accounts(code)").eq("id", orderId).single();
   if (!o) return { error: "order not found." };
   const number = str(fd, "import_number").slice(0, 60);
-  if (historical && number) await db.from("orders").update({ hk_invoice_no: number }).eq("id", orderId);
+  // historical (Dec 3 2026): no client list link, base prices of the base in force on the order date (database trigger)
+  if (historical) await db.from("orders").update({ historical: true, ...(number ? { hk_invoice_no: number } : {}) }).eq("id", orderId);
   const file = fd.get("import_file");
   if (file instanceof File && file.size) {
     const code = (o.accounts as unknown as { code: string }).code;
@@ -508,4 +509,28 @@ export async function deleteOrder(orderId: string): Promise<ActionState> {
   revalidatePath("/sales");
   revalidatePath(`/accounts/${o.account_id}`);
   redirect(`/orders?deleted=${encodeURIComponent(o.number)}`);
+}
+
+// Historical orders (Gabriel, Dec 3 2026): mark / unmark (admin + specialist); correct a line's base price by hand
+// (admin, specialist and the bd of the account) — every change logged with a reason. Margin stays admin only.
+export async function setHistorical(orderId: string, on: boolean): Promise<ActionState> {
+  await requireRole(["admin", "account_specialist"]);
+  const db = await createClient();
+  const { data, error } = await db.from("orders").update({ historical: on }).eq("id", orderId).select("account_id").maybeSingle();
+  if (error) return { error: friendly(error) };
+  if (!data) return { error: "You do not have access to this order." };
+  refresh(orderId, data.account_id);
+  return { ok: true };
+}
+
+export async function setHistoricalBase(orderId: string, lineId: string, price: string, reason: string): Promise<ActionState> {
+  await requireRole(STAFF);
+  const p = Number(price.replace(/[^0-9.]/g, ""));
+  if (!price.trim() || !Number.isFinite(p) || p < 0) return { error: "Write the base price (US$ per unit)." };
+  if (!reason.trim()) return { error: "Write why it changes (e.g. the list sent on 12 Oct)." };
+  const db = await createClient();
+  const { error } = await db.rpc("historical_set_base", { p_line: lineId, p_price: p, p_reason: reason.trim().slice(0, 500) });
+  if (error) return { error: friendly(error) };
+  refresh(orderId);
+  return { ok: true };
 }

@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { NoAccess } from "@/components/no-access";
 import { OrderStatusBadge } from "@/components/accounts/badges";
 import { ManagedFiles } from "@/components/files/managed-files";
+import { HistoricalBases, HistoricalToggle, type BaseRow } from "@/components/orders/historical-bases";
 import { AddCorrection, CorrectionList } from "@/components/corrections/corrections";
 import { NoteForm, PaymentsPanel, ShippingPanel, StatusControls } from "@/components/orders/order-panels";
 import { FileUpload } from "@/components/orders/file-upload";
@@ -48,7 +49,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   if (!o) notFound();
   const acc = o.accounts as unknown as { id: string; code: string; name: string; country: string | null; invoice_format: { battery_line_separate?: boolean } | null; intermediaries: { name: string } | null };
 
-  const [listVersions, { data: ov }, { data: lines }, { data: payments }, { data: events }, { data: files }, team, finance, { data: invoice }, { data: issuers }, { data: cnApplied }, { data: cnAll }, { data: cnPending }, { data: intermediaries }, { data: charges }, { data: feeSetting }, { data: fileEvents }, { data: corrections }, { data: collections }] = await Promise.all([
+  const [listVersions, { data: ov }, { data: lines }, { data: payments }, { data: events }, { data: files }, team, finance, { data: invoice }, { data: issuers }, { data: cnApplied }, { data: cnAll }, { data: cnPending }, { data: intermediaries }, { data: charges }, { data: feeSetting }, { data: fileEvents }, { data: corrections }, { data: collections }, { data: histBases }, { data: baseChanges }] = await Promise.all([
     orderListVersions(db, id, acc.id),
     db.from("order_overview").select("*").eq("id", id).single(),
     db.from("order_lines").select("id, qty, unit_price_usd, battery_new, battery_unit_usd, battery_option, description, model, storage_gb, colors_mixed, colors, ce_marked, imei_matching_color, price_source, skus(model, storage_gb, color, battery_eligible)").eq("order_id", id).order("sort_order"),
@@ -69,6 +70,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
     db.from("file_events").select("file_id, action, detail, created_at, user_id, files!inner(owner_id)").eq("files.owner_id", id).order("created_at"),
     db.from("corrections").select("id, target_id, body, created_at, created_by").eq("target_table", "order_events").eq("account_id", acc.id).order("created_at"),
     db.from("intermediary_collections").select("*").eq("order_id", id).order("created_at"),
+    o.historical ? db.rpc("historical_base_prices", { p_order: id }) : Promise.resolve({ data: null }),
+    o.historical ? db.from("base_price_changes").select("id, line_label, before_usd, after_usd, reason, created_at, user_id").eq("order_id", id).order("created_at") : Promise.resolve({ data: null }),
   ]);
   const imName = (intermediaries ?? []).find((i) => i.id === o.intermediary_id)?.name ?? null;
   const appliedCn = (cnApplied ?? []).map((a) => ({ id: a.id, credit_note_id: a.credit_note_id, number: (a.credit_notes as unknown as { number: string }).number, amount: Number(a.amount_usd) }));
@@ -114,6 +117,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         <div className="mt-1 flex flex-wrap items-center gap-3">
           <h1 className="text-xl font-semibold tracking-tight" data-testid="page-title"><span className="font-mono">{acc.code}</span> {o.number}</h1>
           <OrderStatusBadge status={status} />
+          {o.historical ? <span className="rounded-full border border-hkr-accent/50 px-2 py-0.5 text-xs font-medium" data-testid="historical-badge">Historical</span> : null}
           {["ready_to_ship", "balance_paid"].includes(status) ? (
             <span className={cn("text-xs font-medium", clear ? "text-emerald-700" : "text-amber-700")} data-testid="clear-to-ship">{clear ? "Clear to ship" : "Not clear to ship yet"}</span>
           ) : null}
@@ -234,6 +238,24 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
               {o.notes ? <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{o.notes}</p> : null}
             </CardContent>
           </Card>
+          {o.historical ? (
+            <Card className="xl:col-span-2">
+              <CardHeader>
+                <CardTitle>Historical order — base prices</CardTitle>
+                <CardDescription>A sale from before the system: not linked to any client price list; the invoice prices never change. The base price
+                  per line comes from the base list in force on the order date; correct it by hand when the list really used is known (every change is logged).</CardDescription>
+                {isAdmin || user.role === "account_specialist" ? <HistoricalToggle orderId={id} historical /> : null}
+              </CardHeader>
+              <CardContent>
+                <HistoricalBases orderId={id} rows={(histBases ?? []) as BaseRow[]} canEdit
+                  changes={(baseChanges ?? []).map((c) => ({ ...c, when: formatDateTime(c.created_at, user.timezone), who: c.user_id ? names.get(c.user_id) ?? "—" : "System" }))} />
+              </CardContent>
+            </Card>
+          ) : isAdmin || user.role === "account_specialist" ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground xl:col-span-2" data-testid="historical-offer">
+              A sale from before the system (old invoice)? <HistoricalToggle orderId={id} historical={false} />
+            </div>
+          ) : null}
           {isAdmin ? (
             <div className="xl:col-span-2">
               <DeleteOrder orderId={id} number={o.number} blockers={[

@@ -173,6 +173,62 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"base_price_changes": {
+                  Row: {
+                    "account_id": string,"after_usd": number | null,"before_usd": number | null,"created_at": string,"created_by": string | null,"id": string,"line_label": string,"order_id": string,"order_line_id": string | null,"reason": string,"updated_at": string,"user_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_id": string,"after_usd"?: number | null,"before_usd"?: number | null,"created_at"?: string,"created_by"?: string | null,"id"?: string,"line_label": string,"order_id": string,"order_line_id"?: string | null,"reason": string,"updated_at"?: string,"user_id"?: string | null
+                  }
+                  Update: {
+                    "account_id"?: string,"after_usd"?: number | null,"before_usd"?: number | null,"created_at"?: string,"created_by"?: string | null,"id"?: string,"line_label"?: string,"order_id"?: string,"order_line_id"?: string | null,"reason"?: string,"updated_at"?: string,"user_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "base_price_changes_account_id_fkey"
+      columns: ["account_id"]
+isOneToOne: false
+      referencedRelation: "accounts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "base_price_changes_account_id_fkey"
+      columns: ["account_id"]
+isOneToOne: false
+      referencedRelation: "portal_account"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "base_price_changes_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "order_cycle"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "base_price_changes_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "order_overview"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "base_price_changes_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "base_price_changes_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "portal_orders"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "base_price_changes_order_line_id_fkey"
+      columns: ["order_line_id"]
+isOneToOne: false
+      referencedRelation: "order_lines"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"brevo_lists": {
                   Row: {
                     "brevo_list_id": number,"created_at": string,"created_by": string | null,"name": string,"updated_at": string
@@ -1161,17 +1217,23 @@ isOneToOne: false
                   ]
                 },"order_lines_finance": {
                   Row: {
-                    "base_price_usd": number | null,"created_at": string,"created_by": string | null,"order_line_id": string,"updated_at": string
+                    "base_list_id": string | null,"base_price_usd": number | null,"base_source": string | null,"created_at": string,"created_by": string | null,"order_line_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_price_usd"?: number | null,"created_at"?: string,"created_by"?: string | null,"order_line_id": string,"updated_at"?: string
+                    "base_list_id"?: string | null,"base_price_usd"?: number | null,"base_source"?: string | null,"created_at"?: string,"created_by"?: string | null,"order_line_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "base_price_usd"?: number | null,"created_at"?: string,"created_by"?: string | null,"order_line_id"?: string,"updated_at"?: string
+                    "base_list_id"?: string | null,"base_price_usd"?: number | null,"base_source"?: string | null,"created_at"?: string,"created_by"?: string | null,"order_line_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "order_lines_finance_base_list_id_fkey"
+      columns: ["base_list_id"]
+isOneToOne: false
+      referencedRelation: "price_lists"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "order_lines_finance_order_line_id_fkey"
       columns: ["order_line_id"]
 isOneToOne: true
@@ -1181,14 +1243,14 @@ isOneToOne: true
                   ]
                 },"orders": {
                   Row: {
-                    "account_id": string,"address_id": string | null,"balance_due_usd": number,"battery_line_usd": number,"charges_usd": number,"courier": string | null,"created_at": string,"created_by": string | null,"customs_mode": string,"customs_unit_usd": number | null,"customs_usd": number,"delivered_date": string | null,"delivery_setup": Database["public"]['Enums']["delivery_setup"],"deposit_due_usd": number,"deposit_with_intermediary": boolean,"eta_date": string | null,"freight_mode": string,"freight_unit_usd": number | null,"freight_usd": number,"hk_invoice_no": string | null,"id": string,"intermediary_id": string | null,"invoice_format": Json | null,"notes": string | null,"number": string,"order_date": string,"partner_invoice_eur": number | null,"partner_invoice_no": string | null,"payment_method": Database["public"]['Enums']["payment_method"],"pieces": number,"rma_discount_usd": number,"ship_date": string | null,"ship_to": NonNullable<Json>,"status": Database["public"]['Enums']["order_status"],"subtotal_usd": number,"total_usd": number,"tracking": string | null,"updated_at": string,"usdt_fee_usd": number
+                    "account_id": string,"address_id": string | null,"balance_due_usd": number,"battery_line_usd": number,"charges_usd": number,"courier": string | null,"created_at": string,"created_by": string | null,"customs_mode": string,"customs_unit_usd": number | null,"customs_usd": number,"delivered_date": string | null,"delivery_setup": Database["public"]['Enums']["delivery_setup"],"deposit_due_usd": number,"deposit_with_intermediary": boolean,"eta_date": string | null,"freight_mode": string,"freight_unit_usd": number | null,"freight_usd": number,"historical": boolean,"hk_invoice_no": string | null,"id": string,"intermediary_id": string | null,"invoice_format": Json | null,"notes": string | null,"number": string,"order_date": string,"partner_invoice_eur": number | null,"partner_invoice_no": string | null,"payment_method": Database["public"]['Enums']["payment_method"],"pieces": number,"rma_discount_usd": number,"ship_date": string | null,"ship_to": NonNullable<Json>,"status": Database["public"]['Enums']["order_status"],"subtotal_usd": number,"total_usd": number,"tracking": string | null,"updated_at": string,"usdt_fee_usd": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"address_id"?: string | null,"balance_due_usd"?: number,"battery_line_usd"?: number,"charges_usd"?: number,"courier"?: string | null,"created_at"?: string,"created_by"?: string | null,"customs_mode"?: string,"customs_unit_usd"?: number | null,"customs_usd"?: number,"delivered_date"?: string | null,"delivery_setup"?: Database["public"]['Enums']["delivery_setup"],"deposit_due_usd"?: number,"deposit_with_intermediary"?: boolean,"eta_date"?: string | null,"freight_mode"?: string,"freight_unit_usd"?: number | null,"freight_usd"?: number,"hk_invoice_no"?: string | null,"id"?: string,"intermediary_id"?: string | null,"invoice_format"?: Json | null,"notes"?: string | null,"number"?: string,"order_date"?: string,"partner_invoice_eur"?: number | null,"partner_invoice_no"?: string | null,"payment_method"?: Database["public"]['Enums']["payment_method"],"pieces"?: number,"rma_discount_usd"?: number,"ship_date"?: string | null,"ship_to"?: NonNullable<Json>,"status"?: Database["public"]['Enums']["order_status"],"subtotal_usd"?: number,"total_usd"?: number,"tracking"?: string | null,"updated_at"?: string,"usdt_fee_usd"?: number
+                    "account_id": string,"address_id"?: string | null,"balance_due_usd"?: number,"battery_line_usd"?: number,"charges_usd"?: number,"courier"?: string | null,"created_at"?: string,"created_by"?: string | null,"customs_mode"?: string,"customs_unit_usd"?: number | null,"customs_usd"?: number,"delivered_date"?: string | null,"delivery_setup"?: Database["public"]['Enums']["delivery_setup"],"deposit_due_usd"?: number,"deposit_with_intermediary"?: boolean,"eta_date"?: string | null,"freight_mode"?: string,"freight_unit_usd"?: number | null,"freight_usd"?: number,"historical"?: boolean,"hk_invoice_no"?: string | null,"id"?: string,"intermediary_id"?: string | null,"invoice_format"?: Json | null,"notes"?: string | null,"number"?: string,"order_date"?: string,"partner_invoice_eur"?: number | null,"partner_invoice_no"?: string | null,"payment_method"?: Database["public"]['Enums']["payment_method"],"pieces"?: number,"rma_discount_usd"?: number,"ship_date"?: string | null,"ship_to"?: NonNullable<Json>,"status"?: Database["public"]['Enums']["order_status"],"subtotal_usd"?: number,"total_usd"?: number,"tracking"?: string | null,"updated_at"?: string,"usdt_fee_usd"?: number
                   }
                   Update: {
-                    "account_id"?: string,"address_id"?: string | null,"balance_due_usd"?: number,"battery_line_usd"?: number,"charges_usd"?: number,"courier"?: string | null,"created_at"?: string,"created_by"?: string | null,"customs_mode"?: string,"customs_unit_usd"?: number | null,"customs_usd"?: number,"delivered_date"?: string | null,"delivery_setup"?: Database["public"]['Enums']["delivery_setup"],"deposit_due_usd"?: number,"deposit_with_intermediary"?: boolean,"eta_date"?: string | null,"freight_mode"?: string,"freight_unit_usd"?: number | null,"freight_usd"?: number,"hk_invoice_no"?: string | null,"id"?: string,"intermediary_id"?: string | null,"invoice_format"?: Json | null,"notes"?: string | null,"number"?: string,"order_date"?: string,"partner_invoice_eur"?: number | null,"partner_invoice_no"?: string | null,"payment_method"?: Database["public"]['Enums']["payment_method"],"pieces"?: number,"rma_discount_usd"?: number,"ship_date"?: string | null,"ship_to"?: NonNullable<Json>,"status"?: Database["public"]['Enums']["order_status"],"subtotal_usd"?: number,"total_usd"?: number,"tracking"?: string | null,"updated_at"?: string,"usdt_fee_usd"?: number
+                    "account_id"?: string,"address_id"?: string | null,"balance_due_usd"?: number,"battery_line_usd"?: number,"charges_usd"?: number,"courier"?: string | null,"created_at"?: string,"created_by"?: string | null,"customs_mode"?: string,"customs_unit_usd"?: number | null,"customs_usd"?: number,"delivered_date"?: string | null,"delivery_setup"?: Database["public"]['Enums']["delivery_setup"],"deposit_due_usd"?: number,"deposit_with_intermediary"?: boolean,"eta_date"?: string | null,"freight_mode"?: string,"freight_unit_usd"?: number | null,"freight_usd"?: number,"historical"?: boolean,"hk_invoice_no"?: string | null,"id"?: string,"intermediary_id"?: string | null,"invoice_format"?: Json | null,"notes"?: string | null,"number"?: string,"order_date"?: string,"partner_invoice_eur"?: number | null,"partner_invoice_no"?: string | null,"payment_method"?: Database["public"]['Enums']["payment_method"],"pieces"?: number,"rma_discount_usd"?: number,"ship_date"?: string | null,"ship_to"?: NonNullable<Json>,"status"?: Database["public"]['Enums']["order_status"],"subtotal_usd"?: number,"total_usd"?: number,"tracking"?: string | null,"updated_at"?: string,"usdt_fee_usd"?: number
                   }
                   Relationships: [
                     {
@@ -2138,6 +2200,9 @@ isOneToOne: false
             "backup_table_names":
 { Args: Record<PropertyKey, never>; Returns: string[]
                            },
+"base_list_at":
+{ Args: { "p_brand": Database["public"]['Enums']["product_brand"],"p_date": string }; Returns: string
+                           },
 "brand_of":
 { Args: { "p_model": string }; Returns: Database["public"]['Enums']["product_brand"]
                            },
@@ -2192,6 +2257,14 @@ isOneToOne: false
 "has_section_for":
 { Args: { "p_key": string,"p_user": string }; Returns: boolean
                            },
+"historical_base_prices":
+{ Args: { "p_order": string }; Returns: {
+              "base_price_usd": number,"base_source": string,"base_valid_from": string,"base_version": number,"model": string,"order_line_id": string,"qty": number,"storage_gb": number,"unit_price_usd": number
+            }[]
+                           },
+"historical_set_base":
+{ Args: { "p_line": string,"p_price": number,"p_reason": string }; Returns: undefined
+                           },
 "invoice_next_number":
 { Args: { "p_date": string }; Returns: string
                            },
@@ -2226,6 +2299,9 @@ isOneToOne: false
 { Args: { "p_order": string }; Returns: Json
                            },
 "order_finance_recalc":
+{ Args: { "p_order": string }; Returns: undefined
+                           },
+"order_historical_bases":
 { Args: { "p_order": string }; Returns: undefined
                            },
 "order_recalc":

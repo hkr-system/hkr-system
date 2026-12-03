@@ -93,7 +93,7 @@ export async function updateAccount(_p: ActionState, fd: FormData): Promise<Acti
   if (!fields.name) return { error: "Give the client a name." };
   const status = (str(fd, "status") || undefined) as AccountStatus | undefined;
   let code: string | undefined;
-  if (user.role === "admin" && str(fd, "code")) {
+  if ((user.role === "admin" || user.role === "account_specialist") && str(fd, "code")) { // Dec 3 2026: specialist too
     code = str(fd, "code").toUpperCase();
     if (!CODE_RE.test(code)) return { error: "The client code must look like AAA-CC-NNN (e.g. BRC-NL-001)." };
   }

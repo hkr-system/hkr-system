@@ -332,7 +332,7 @@ export default async function AccountPage({ params, searchParams }: PageProps<"/
       {tab === "edit" ? (
         <div className="max-w-4xl">
           <EditLock label="Edit set-up" testId="lock-account" bar="top">
-            <AccountForm mode="edit" isAdmin={user.role === "admin"} intermediaries={intermediaries} team={team} lastCodeSeq={terms.lastCodeSeq}
+            <AccountForm mode="edit" isAdmin={user.role === "admin"} canEditCode={user.role === "admin" || user.role === "account_specialist"} intermediaries={intermediaries} team={team} lastCodeSeq={terms.lastCodeSeq}
               values={{ ...a, invoice_format: fmt, owner: as.owner, specialist: as.specialist }} />
           </EditLock>
         </div>

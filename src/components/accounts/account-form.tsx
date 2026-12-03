@@ -29,6 +29,7 @@ type Props = {
   intermediaries?: { id: string; name: string }[]; // not used any more: the route is chosen per order (Nov 4 2026)
   team: { user_id: string; full_name: string; role: string | null }[];
   isAdmin: boolean;
+  canEditCode?: boolean;   // admin + account specialist (Dec 3 2026)
   lastCodeSeq: number;
 };
 
@@ -56,7 +57,7 @@ function Step({ n, title, description, children }: { n: number; title: string; d
   );
 }
 
-export function AccountForm({ mode, values = {}, team, isAdmin, lastCodeSeq }: Props) {
+export function AccountForm({ mode, values = {}, team, isAdmin, canEditCode = isAdmin, lastCodeSeq }: Props) {
   const [state, action, pending] = useActionState<ActionState, FormData>(mode === "new" ? createAccount : updateAccount, {});
   const [name, setName] = useState(values.name ?? "");
   const [country, setCountry] = useState(values.country ?? "");
@@ -80,8 +81,8 @@ export function AccountForm({ mode, values = {}, team, isAdmin, lastCodeSeq }: P
             {countries.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
           </NativeSelect>
         </Field>
-        <Field label="Client code *" hint={mode === "new" ? "Suggested from the name, country and the client list; you can change the letters." : isAdmin ? "Only an admin changes a code." : "Only an admin changes a code."}>
-          <Input name="code" required value={shownCode} readOnly={mode === "edit" && !isAdmin}
+        <Field label="Client code *" hint={mode === "new" ? "Suggested from the name, country and the client list; you can change the letters." : canEditCode ? "Correct it only if it is wrong: issued invoices and files keep the old code." : "Only an admin or the account specialist changes a code."}>
+          <Input name="code" required value={shownCode} readOnly={mode === "edit" && !canEditCode}
             onChange={(e) => { setCodeTouched(true); setCode(e.target.value.toUpperCase()); }}
             className="font-mono uppercase" data-testid="account-code" />
         </Field>

@@ -83,8 +83,8 @@ select is((select count(*)::int from public.accounts where code like 'TS%'), 2, 
 select is((select count(*)::int from public.orders_finance), 0, 'specialist reads no order finance (API too)');
 select is((select count(*)::int from public.order_lines_finance), 0, 'specialist reads no base prices');
 select lives_ok($$insert into public.accounts (code, name) values ('NEW-ES-003', 'New Spain')$$, 'specialist creates an account (P1)');
-select throws_ok($$update public.accounts set code = 'NEW-ES-099' where code = 'NEW-ES-003'$$, '42501', null,
-                 'only admin changes a client code');
+select lives_ok($$update public.accounts set code = 'NEW-ES-099' where code = 'NEW-ES-003'$$,
+                 'the specialist corrects a client code (Dec 3 2026; a bd user still cannot)');
 
 select pg_temp.login('admin');
 select ok((select count(*) from public.orders_finance) > 0, 'admin reads order finance');

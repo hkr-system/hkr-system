@@ -7,7 +7,7 @@ import { countryName } from "@/lib/leads/countries";
 import { loadTeam } from "@/lib/leads/service";
 import { formatDate, formatDateTime, todayIn } from "@/lib/format";
 import { loadAssignments, loadIntermediaries, loadTerms } from "@/lib/orders/service";
-import { BILLING_ENTITY_LABEL, DELIVERY_SETUP_LABEL, FILE_KINDS, PAYMENT_METHOD_LABEL, money, type AccountStatus } from "@/lib/orders/constants";
+import { BILLING_ENTITY_LABEL, DELIVERY_SETUP_LABEL, PAYMENT_METHOD_LABEL, money, type AccountStatus } from "@/lib/orders/constants";
 import { cn } from "@/lib/utils";
 import { NoAccess } from "@/components/no-access";
 import { AccountStatusBadge } from "@/components/accounts/badges";
@@ -21,6 +21,7 @@ import { CnStatusBadge, Flag, RmaStatusBadge } from "@/components/rmas/badges";
 import type { RmaStatus } from "@/lib/rmas/constants";
 import { OrdersTable, type OrderRow } from "@/components/orders/orders-table";
 import { FileUpload } from "@/components/orders/file-upload";
+import { ManagedFiles } from "@/components/files/managed-files";
 import { Button } from "@/components/ui/button";
 import { loadSales } from "@/lib/sales/load";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -46,12 +47,12 @@ export default async function AccountPage({ params, searchParams }: PageProps<"/
   const { data: a } = await db.from("accounts").select("*, intermediaries(name)").eq("id", id).maybeSingle();
   if (!a) notFound();
 
-  const [team, assign, contacts, orders, files, intermediaries, terms, chats, rmas, cns, portalUsers, cycle, cnApps, rmaUnits, sales] = await Promise.all([
+  const [team, assign, contacts, orders, files, intermediaries, terms, chats, rmas, cns, portalUsers, cycle, cnApps, rmaUnits, sales, fileEvents] = await Promise.all([
     loadTeam(db),
     loadAssignments(db, [id]),
     db.from("contacts").select("id, name, role, phone_e164, email, language, whatsapp_opt_in").eq("account_id", id).order("created_at"),
     db.from("order_overview").select("*").eq("account_id", id).order("order_date", { ascending: false }),
-    db.from("files").select("id, kind, file_name, owner_table, owner_id, created_at, size_bytes").eq("account_id", id).order("created_at", { ascending: false }),
+    db.from("files").select("id, kind, file_name, owner_table, owner_id, created_at, size_bytes, archived_at, archived_by, archive_reason, replaces_id").eq("account_id", id).order("created_at", { ascending: false }),
     loadIntermediaries(db),
     loadTerms(db),
     db.from("wa_conversations").select("id, contact_name, contact_phone, last_inbound_at").eq("account_id", id).order("last_message_at", { ascending: false }).limit(5),
@@ -63,6 +64,7 @@ export default async function AccountPage({ params, searchParams }: PageProps<"/
     db.from("rma_units").select("batch_id, rma_batches(status, cutoff_date)").eq("account_id", id).eq("resolution", "return_hk").in("unit_status", ["reported", "verified", "awaiting_shipment"]),
     // lifetime sales and margin (Gabriel, Nov 3 2026): the specialist sees no revenue; a bd only her accounts (rpc rules)
     user.role === "account_specialist" ? Promise.resolve([]) : loadSales(db, "2000-01-01", todayIn("Asia/Hong_Kong")),
+    db.from("file_events").select("file_id, action, detail, created_at, user_id").eq("account_id", id).order("created_at"),
   ]);
   const cyc = cycle.data ?? [];
   const avgOf = (xs: (number | null)[]) => { const v = xs.filter((x): x is number => x !== null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
@@ -318,22 +320,11 @@ export default async function AccountPage({ params, searchParams }: PageProps<"/
             <FileUpload accountId={id} accountCode={a.code} kinds={["OTHER"]} label="Upload an account file" />
           </CardHeader>
           <CardContent className="px-0">
-            <Table data-testid="files-table">
-              <TableHeader>
-                <TableRow><TableHead className="pl-4">File</TableHead><TableHead>Type</TableHead><TableHead>Order</TableHead><TableHead>Uploaded</TableHead></TableRow>
-              </TableHeader>
-              <TableBody>
-                {(files.data ?? []).map((f) => (
-                  <TableRow key={f.id}>
-                    <TableCell className="pl-4"><a href={`/api/files/${f.id}`} className="hover:underline" target="_blank" rel="noreferrer">{f.file_name}</a></TableCell>
-                    <TableCell className="text-xs">{FILE_KINDS.find((k) => k.kind === f.kind)?.label ?? f.kind}</TableCell>
-                    <TableCell className="text-xs">{f.owner_table === "orders" && f.owner_id ? <Link href={`/orders/${f.owner_id}`} className="hover:underline">{orderNo.get(f.owner_id) ?? "order"}</Link> : "—"}</TableCell>
-                    <TableCell className="text-xs">{formatDateTime(f.created_at, user.timezone)}</TableCell>
-                  </TableRow>
-                ))}
-                {!files.data?.length ? <TableRow><TableCell colSpan={4} className="py-6 text-center text-muted-foreground">No files yet. Order documents are uploaded from each order.</TableCell></TableRow> : null}
-              </TableBody>
-            </Table>
+            <div data-testid="files-table" className="px-1">
+              <ManagedFiles files={files.data ?? []} events={fileEvents.data ?? []} names={Object.fromEntries(names)} role={user.role}
+                accountId={id} accountCode={a.code} timezone={user.timezone} orderNumbers={Object.fromEntries(orderNo)}
+                emptyText="No files yet. Order documents are uploaded from each order." />
+            </div>
           </CardContent>
         </Card>
       ) : null}

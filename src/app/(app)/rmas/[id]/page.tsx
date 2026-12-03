@@ -37,7 +37,7 @@ export default async function RmaPage({ params }: PageProps<"/rmas/[id]">) {
   const [{ data: ov }, { data: units }, { data: files }, { data: cns }, team] = await Promise.all([
     db.from("rma_overview").select("*").eq("id", id).single(),
     db.from("rma_units").select("*, orders(id, number), rma_batches(cutoff_date)").eq("rma_id", id).order("sort_order"),
-    db.from("files").select("id, kind, file_name, mime_type, storage_path, rma_unit_id, created_at").eq("owner_table", "rmas").eq("owner_id", id).order("created_at"),
+    db.from("files").select("id, kind, file_name, mime_type, storage_path, rma_unit_id, created_at").eq("owner_table", "rmas").eq("owner_id", id).is("archived_at", null).order("created_at"),
     db.from("credit_notes").select("id, number, status, amount, currency").eq("rma_id", id).order("created_at"),
     loadTeam(db),
   ]);

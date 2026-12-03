@@ -553,16 +553,54 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"files": {
+                },"file_events": {
                   Row: {
-                    "account_id": string,"created_at": string,"created_by": string | null,"file_name": string,"id": string,"kind": Database["public"]['Enums']["file_kind"],"mime_type": string | null,"owner_id": string | null,"owner_table": string,"rma_unit_id": string | null,"size_bytes": number | null,"storage_path": string,"updated_at": string
+                    "account_id": string,"action": string,"created_at": string,"created_by": string | null,"detail": string | null,"file_id": string,"id": string,"updated_at": string,"user_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"created_at"?: string,"created_by"?: string | null,"file_name": string,"id"?: string,"kind"?: Database["public"]['Enums']["file_kind"],"mime_type"?: string | null,"owner_id"?: string | null,"owner_table"?: string,"rma_unit_id"?: string | null,"size_bytes"?: number | null,"storage_path": string,"updated_at"?: string
+                    "account_id": string,"action": string,"created_at"?: string,"created_by"?: string | null,"detail"?: string | null,"file_id": string,"id"?: string,"updated_at"?: string,"user_id"?: string | null
                   }
                   Update: {
-                    "account_id"?: string,"created_at"?: string,"created_by"?: string | null,"file_name"?: string,"id"?: string,"kind"?: Database["public"]['Enums']["file_kind"],"mime_type"?: string | null,"owner_id"?: string | null,"owner_table"?: string,"rma_unit_id"?: string | null,"size_bytes"?: number | null,"storage_path"?: string,"updated_at"?: string
+                    "account_id"?: string,"action"?: string,"created_at"?: string,"created_by"?: string | null,"detail"?: string | null,"file_id"?: string,"id"?: string,"updated_at"?: string,"user_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "file_events_account_id_fkey"
+      columns: ["account_id"]
+isOneToOne: false
+      referencedRelation: "accounts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "file_events_account_id_fkey"
+      columns: ["account_id"]
+isOneToOne: false
+      referencedRelation: "portal_account"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "file_events_file_id_fkey"
+      columns: ["file_id"]
+isOneToOne: false
+      referencedRelation: "files"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "file_events_file_id_fkey"
+      columns: ["file_id"]
+isOneToOne: false
+      referencedRelation: "portal_files"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"files": {
+                  Row: {
+                    "account_id": string,"archive_reason": string | null,"archived_at": string | null,"archived_by": string | null,"created_at": string,"created_by": string | null,"file_name": string,"id": string,"kind": Database["public"]['Enums']["file_kind"],"mime_type": string | null,"owner_id": string | null,"owner_table": string,"replaces_id": string | null,"rma_unit_id": string | null,"size_bytes": number | null,"storage_path": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_id": string,"archive_reason"?: string | null,"archived_at"?: string | null,"archived_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"file_name": string,"id"?: string,"kind"?: Database["public"]['Enums']["file_kind"],"mime_type"?: string | null,"owner_id"?: string | null,"owner_table"?: string,"replaces_id"?: string | null,"rma_unit_id"?: string | null,"size_bytes"?: number | null,"storage_path": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "account_id"?: string,"archive_reason"?: string | null,"archived_at"?: string | null,"archived_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"file_name"?: string,"id"?: string,"kind"?: Database["public"]['Enums']["file_kind"],"mime_type"?: string | null,"owner_id"?: string | null,"owner_table"?: string,"replaces_id"?: string | null,"rma_unit_id"?: string | null,"size_bytes"?: number | null,"storage_path"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -576,6 +614,18 @@ isOneToOne: false
       columns: ["account_id"]
 isOneToOne: false
       referencedRelation: "portal_account"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "files_replaces_id_fkey"
+      columns: ["replaces_id"]
+isOneToOne: false
+      referencedRelation: "files"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "files_replaces_id_fkey"
+      columns: ["replaces_id"]
+isOneToOne: false
+      referencedRelation: "portal_files"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "files_rma_unit_id_fkey"
@@ -2005,6 +2055,27 @@ isOneToOne: false
                            },
 "current_app_role":
 { Args: Record<PropertyKey, never>; Returns: Database["public"]['Enums']["app_role"]
+                           },
+"file_archive":
+{ Args: { "p_file": string,"p_reason": string }; Returns: undefined
+                           },
+"file_can_manage":
+{ Args: { "p_file": string }; Returns: boolean
+                           },
+"file_log":
+{ Args: { "p_action": string,"p_detail": string,"p_file": Omit<Database["public"]['Tables']["files"]['Row'], Database["public"]['Tables']["files"]['ComputedFields']> }; Returns: undefined
+                           },
+"file_protected":
+{ Args: { "p_kind": string }; Returns: boolean
+                           },
+"file_rename":
+{ Args: { "p_file": string,"p_name": string }; Returns: undefined
+                           },
+"file_replace":
+{ Args: { "p_new": string,"p_old": string }; Returns: undefined
+                           },
+"file_restore":
+{ Args: { "p_file": string }; Returns: undefined
                            },
 "has_account_access":
 { Args: { "p_account_id": string }; Returns: boolean

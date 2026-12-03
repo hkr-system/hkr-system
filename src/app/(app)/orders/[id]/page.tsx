@@ -11,11 +11,12 @@ import { BATTERY_OPTIONS, colorLabel, colorsFor } from "@/lib/orders/colors";
 
 const colorLabelOf = (model: string | null, name: string) => { const c = colorsFor(model).find((x) => x.name === name); return c ? colorLabel(c) : name; };
 import {
-  DELIVERY_SETUP_LABEL, FILE_KINDS, ORDER_NEXT_ACTION, ORDER_STATUSES, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL, money, type OrderStatus,
+  DELIVERY_SETUP_LABEL, ORDER_NEXT_ACTION, ORDER_STATUSES, ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL, money, type OrderStatus,
 } from "@/lib/orders/constants";
 import { cn } from "@/lib/utils";
 import { NoAccess } from "@/components/no-access";
 import { OrderStatusBadge } from "@/components/accounts/badges";
+import { ManagedFiles } from "@/components/files/managed-files";
 import { NoteForm, PaymentsPanel, ShippingPanel, StatusControls } from "@/components/orders/order-panels";
 import { FileUpload } from "@/components/orders/file-upload";
 import { InvoicePanel, type InvoiceRow } from "@/components/orders/invoice-panel";
@@ -46,13 +47,13 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   if (!o) notFound();
   const acc = o.accounts as unknown as { id: string; code: string; name: string; country: string | null; invoice_format: { battery_line_separate?: boolean } | null; intermediaries: { name: string } | null };
 
-  const [listVersions, { data: ov }, { data: lines }, { data: payments }, { data: events }, { data: files }, team, finance, { data: invoice }, { data: issuers }, { data: cnApplied }, { data: cnAll }, { data: cnPending }, { data: intermediaries }, { data: charges }, { data: feeSetting }] = await Promise.all([
+  const [listVersions, { data: ov }, { data: lines }, { data: payments }, { data: events }, { data: files }, team, finance, { data: invoice }, { data: issuers }, { data: cnApplied }, { data: cnAll }, { data: cnPending }, { data: intermediaries }, { data: charges }, { data: feeSetting }, { data: fileEvents }] = await Promise.all([
     orderListVersions(db, id, acc.id),
     db.from("order_overview").select("*").eq("id", id).single(),
     db.from("order_lines").select("id, qty, unit_price_usd, battery_new, battery_unit_usd, battery_option, description, model, storage_gb, colors_mixed, colors, ce_marked, imei_matching_color, price_source, skus(model, storage_gb, color, battery_eligible)").eq("order_id", id).order("sort_order"),
     db.from("payments").select("*").eq("order_id", id).order("created_at"),
     db.from("order_events").select("id, kind, from_status, to_status, body, file_id, user_id, created_at").eq("order_id", id).order("created_at", { ascending: false }).limit(100),
-    db.from("files").select("id, kind, file_name, created_at").eq("owner_table", "orders").eq("owner_id", id).order("created_at", { ascending: false }),
+    db.from("files").select("id, kind, file_name, created_at, owner_table, owner_id, archived_at, archived_by, archive_reason, replaces_id").eq("owner_table", "orders").eq("owner_id", id).order("created_at", { ascending: false }),
     loadTeam(db),
     isAdmin ? db.from("orders_finance").select("base_cost_usd, real_cost_usd, margin_pct, financial_loss_usd").eq("order_id", id).maybeSingle() : Promise.resolve({ data: null }),
     db.from("invoices").select("id, number, status, version, invoice_date, consignee, ship_to, notify, shipment, lines, total_usd, file_pdf_id, file_xlsx_id").eq("order_id", id).neq("status", "void").maybeSingle(),
@@ -64,6 +65,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
     db.from("intermediaries").select("id, name, kind, account_intermediaries(account_id)").order("name"),
     db.from("order_charges").select("description, qty, unit_usd, amount_usd").eq("order_id", id).order("sort_order"),
     db.from("settings").select("value").eq("key", "usdt_fee_pct").maybeSingle(),
+    db.from("file_events").select("file_id, action, detail, created_at, user_id, files!inner(owner_id)").eq("files.owner_id", id).order("created_at"),
   ]);
   const imName = (intermediaries ?? []).find((i) => i.id === o.intermediary_id)?.name ?? null;
   const appliedCn = (cnApplied ?? []).map((a) => ({ id: a.id, credit_note_id: a.credit_note_id, number: (a.credit_notes as unknown as { number: string }).number, amount: Number(a.amount_usd) }));
@@ -139,7 +141,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         { key: "credit-notes", label: "Credit notes", count: appliedCn.length + (cnPending?.length ?? 0), alert: Boolean(cnPending?.length) },
         { key: "intermediary", label: "Intermediary" },
         { key: "shipping", label: "Shipping" },
-        { key: "documents", label: "Documents", count: (files ?? []).length },
+        { key: "documents", label: "Documents", count: (files ?? []).filter((f) => !f.archived_at).length },
         { key: "timeline", label: "Timeline & notes", count: (events ?? []).length },
         ...(isAdmin ? [{ key: "finance", label: "Finance" }] : []),
       ]}>
@@ -288,14 +290,10 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
               <CardTitle>Documents</CardTitle>
               <FileUpload accountId={acc.id} accountCode={acc.code} orderId={id} orderNumber={o.number} testId="order-file-upload" />
             </CardHeader>
-            <CardContent className="grid gap-1 text-sm">
-              {(files ?? []).map((f) => (
-                <a key={f.id} href={`/api/files/${f.id}`} target="_blank" rel="noreferrer" className="flex justify-between gap-2 hover:underline">
-                  <span className="truncate">{f.file_name}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{FILE_KINDS.find((k) => k.kind === f.kind)?.kind}</span>
-                </a>
-              ))}
-              {!files?.length ? <p className="text-muted-foreground">No documents yet (INV-HK, PP-DEP, IMEI, label, TRK, POD…).</p> : null}
+            <CardContent className="px-1 text-sm">
+              <ManagedFiles files={files ?? []} events={fileEvents ?? []} names={Object.fromEntries(names)} role={user.role}
+                accountId={acc.id} accountCode={acc.code} timezone={user.timezone} orderNumber={o.number}
+                emptyText="No documents yet (INV-HK, PP-DEP, IMEI, label, TRK, POD…)." />
             </CardContent>
           </Card></div>
         <div data-tab="timeline"><Card>

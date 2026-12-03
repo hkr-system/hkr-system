@@ -49,7 +49,7 @@ export default async function PriceListHistoryPage({ searchParams }: PageProps<"
     q,
     db.from("accounts").select("id, code, name").order("code"),
     db.from("price_list_sends").select("price_list_id, account_id, sent_on, channel, created_at, variant, fx_rate, d2d_currency, intermediaries(name)").order("sent_on", { ascending: false }).order("created_at", { ascending: false }),
-    db.from("files").select("id, owner_id, file_name").eq("owner_table", "price_lists").order("file_name"),
+    db.from("files").select("id, owner_id, file_name").eq("owner_table", "price_lists").is("archived_at", null).order("file_name"),
     db.from("profiles").select("user_id, full_name, email"),
     db.rpc("price_list_base_versions"),
   ]);

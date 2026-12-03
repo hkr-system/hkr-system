@@ -199,3 +199,56 @@ export async function saveAddresses(accountId: string, rows: AddressInput[]): Pr
   revalidatePath(`/accounts/${accountId}`);
   return { ok: true, message: "Addresses saved." };
 }
+
+// Files (Dec 3 2026): rename, replace (new version), archive, restore — the database checks who may (file_can_manage:
+// admin + account specialist; INV-HK, CN, PL admin only; restore admin only) and keeps the history (file_events).
+async function afterFileChange(db: Awaited<ReturnType<typeof createClient>>, fileId: string) {
+  const { data } = await db.from("files").select("account_id, owner_table, owner_id").eq("id", fileId).maybeSingle();
+  if (!data) return;
+  revalidatePath(`/accounts/${data.account_id}`);
+  if (data.owner_table === "orders" && data.owner_id) revalidatePath(`/orders/${data.owner_id}`);
+  if (data.owner_table === "rmas" && data.owner_id) revalidatePath(`/rmas/${data.owner_id}`);
+}
+
+/** Keeps the file's extension when the new name has none. */
+export async function renameFile(fileId: string, name: string): Promise<ActionState> {
+  await requireRole(["admin", "account_specialist"]);
+  const db = await createClient();
+  const { data: f } = await db.from("files").select("file_name").eq("id", fileId).maybeSingle();
+  if (!f) return { error: "File not found." };
+  let next = name.trim();
+  const ext = f.file_name.match(/\.[A-Za-z0-9]{1,6}$/)?.[0] ?? "";
+  if (ext && next && !next.toLowerCase().endsWith(ext.toLowerCase())) next += ext;
+  const { error } = await db.rpc("file_rename", { p_file: fileId, p_name: next });
+  if (error) return { error: error.message };
+  await afterFileChange(db, fileId);
+  return { ok: true };
+}
+
+export async function archiveFile(fileId: string, reason: string): Promise<ActionState> {
+  await requireRole(["admin", "account_specialist"]);
+  const db = await createClient();
+  const { error } = await db.rpc("file_archive", { p_file: fileId, p_reason: reason });
+  if (error) return { error: error.message };
+  await afterFileChange(db, fileId);
+  return { ok: true };
+}
+
+/** newId was just uploaded to the same place (FileUpload → registerFile). */
+export async function replaceFile(oldId: string, newId: string): Promise<ActionState> {
+  await requireRole(["admin", "account_specialist"]);
+  const db = await createClient();
+  const { error } = await db.rpc("file_replace", { p_old: oldId, p_new: newId });
+  if (error) return { error: error.message };
+  await afterFileChange(db, oldId);
+  return { ok: true };
+}
+
+export async function restoreFile(fileId: string): Promise<ActionState> {
+  await requireRole(["admin"]);
+  const db = await createClient();
+  const { error } = await db.rpc("file_restore", { p_file: fileId });
+  if (error) return { error: error.message };
+  await afterFileChange(db, fileId);
+  return { ok: true };
+}

@@ -737,6 +737,80 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"intermediary_collections": {
+                  Row: {
+                    "account_id": string,"amount_usd": number,"collected_on": string | null,"confirmed_at": string | null,"confirmed_by": string | null,"created_at": string,"created_by": string | null,"fx_date": string | null,"fx_rate": number | null,"fx_source": string | null,"id": string,"intermediary_id": string,"notes": string | null,"order_id": string,"original_amount": number | null,"original_currency": string,"proof_file_id": string | null,"reference": string | null,"settled_payment_id": string | null,"status": Database["public"]['Enums']["payment_status"],"type": Database["public"]['Enums']["payment_type"],"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_id": string,"amount_usd": number,"collected_on"?: string | null,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"fx_date"?: string | null,"fx_rate"?: number | null,"fx_source"?: string | null,"id"?: string,"intermediary_id": string,"notes"?: string | null,"order_id": string,"original_amount"?: number | null,"original_currency"?: string,"proof_file_id"?: string | null,"reference"?: string | null,"settled_payment_id"?: string | null,"status"?: Database["public"]['Enums']["payment_status"],"type"?: Database["public"]['Enums']["payment_type"],"updated_at"?: string
+                  }
+                  Update: {
+                    "account_id"?: string,"amount_usd"?: number,"collected_on"?: string | null,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"fx_date"?: string | null,"fx_rate"?: number | null,"fx_source"?: string | null,"id"?: string,"intermediary_id"?: string,"notes"?: string | null,"order_id"?: string,"original_amount"?: number | null,"original_currency"?: string,"proof_file_id"?: string | null,"reference"?: string | null,"settled_payment_id"?: string | null,"status"?: Database["public"]['Enums']["payment_status"],"type"?: Database["public"]['Enums']["payment_type"],"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "intermediary_collections_account_id_fkey"
+      columns: ["account_id"]
+isOneToOne: false
+      referencedRelation: "accounts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "intermediary_collections_account_id_fkey"
+      columns: ["account_id"]
+isOneToOne: false
+      referencedRelation: "portal_account"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "intermediary_collections_intermediary_id_fkey"
+      columns: ["intermediary_id"]
+isOneToOne: false
+      referencedRelation: "intermediaries"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "intermediary_collections_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "order_cycle"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "intermediary_collections_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "order_overview"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "intermediary_collections_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "intermediary_collections_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "portal_orders"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "intermediary_collections_proof_file_id_fkey"
+      columns: ["proof_file_id"]
+isOneToOne: false
+      referencedRelation: "files"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "intermediary_collections_proof_file_id_fkey"
+      columns: ["proof_file_id"]
+isOneToOne: false
+      referencedRelation: "portal_files"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "intermediary_collections_settled_payment_id_fkey"
+      columns: ["settled_payment_id"]
+isOneToOne: false
+      referencedRelation: "payments"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"invoices": {
                   Row: {
                     "account_id": string,"approved_at": string | null,"approved_by": string | null,"billing_entity": Database["public"]['Enums']["billing_entity"],"consignee": string,"created_at": string,"created_by": string | null,"file_pdf_id": string | null,"file_xlsx_id": string | null,"id": string,"invoice_date": string,"lines": NonNullable<Json>,"notify": NonNullable<Json>,"number": string,"order_id": string | null,"payment_method": Database["public"]['Enums']["payment_method"],"sent_at": string | null,"sent_by": string | null,"ship_to": string,"shipment": NonNullable<Json>,"status": Database["public"]['Enums']["invoice_status"],"total_usd": number,"updated_at": string,"version": number
@@ -1183,14 +1257,14 @@ isOneToOne: true
                   ]
                 },"payments": {
                   Row: {
-                    "account_id": string,"amount": number,"confirmed_at": string | null,"confirmed_by": string | null,"created_at": string,"created_by": string | null,"currency": Database["public"]['Enums']["currency_code"],"difference": number | null,"difference_reason": string | null,"expected_amount": number | null,"id": string,"method": Database["public"]['Enums']["payment_method"],"notes": string | null,"order_id": string,"proof_file_id": string | null,"received_at": string | null,"received_usd": number | null,"reference": string | null,"status": Database["public"]['Enums']["payment_status"],"type": Database["public"]['Enums']["payment_type"],"updated_at": string,"usdt_covers_usd": number | null,"usdt_fee_lost_usd": number | null,"usdt_fee_usd": number | null
+                    "account_id": string,"amount": number,"confirmed_at": string | null,"confirmed_by": string | null,"created_at": string,"created_by": string | null,"currency": Database["public"]['Enums']["currency_code"],"difference": number | null,"difference_reason": string | null,"expected_amount": number | null,"id": string,"method": Database["public"]['Enums']["payment_method"],"notes": string | null,"order_id": string,"paid_by_intermediary_id": string | null,"proof_file_id": string | null,"received_at": string | null,"received_usd": number | null,"reference": string | null,"status": Database["public"]['Enums']["payment_status"],"type": Database["public"]['Enums']["payment_type"],"updated_at": string,"usdt_covers_usd": number | null,"usdt_fee_lost_usd": number | null,"usdt_fee_usd": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"amount": number,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: Database["public"]['Enums']["currency_code"],"difference"?: number | null,"difference_reason"?: string | null,"expected_amount"?: number | null,"id"?: string,"method"?: Database["public"]['Enums']["payment_method"],"notes"?: string | null,"order_id": string,"proof_file_id"?: string | null,"received_at"?: string | null,"received_usd"?: number | null,"reference"?: string | null,"status"?: Database["public"]['Enums']["payment_status"],"type": Database["public"]['Enums']["payment_type"],"updated_at"?: string,"usdt_covers_usd"?: number | null,"usdt_fee_lost_usd"?: number | null,"usdt_fee_usd"?: number | null
+                    "account_id": string,"amount": number,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: Database["public"]['Enums']["currency_code"],"difference"?: number | null,"difference_reason"?: string | null,"expected_amount"?: number | null,"id"?: string,"method"?: Database["public"]['Enums']["payment_method"],"notes"?: string | null,"order_id": string,"paid_by_intermediary_id"?: string | null,"proof_file_id"?: string | null,"received_at"?: string | null,"received_usd"?: number | null,"reference"?: string | null,"status"?: Database["public"]['Enums']["payment_status"],"type": Database["public"]['Enums']["payment_type"],"updated_at"?: string,"usdt_covers_usd"?: number | null,"usdt_fee_lost_usd"?: number | null,"usdt_fee_usd"?: number | null
                   }
                   Update: {
-                    "account_id"?: string,"amount"?: number,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: Database["public"]['Enums']["currency_code"],"difference"?: number | null,"difference_reason"?: string | null,"expected_amount"?: number | null,"id"?: string,"method"?: Database["public"]['Enums']["payment_method"],"notes"?: string | null,"order_id"?: string,"proof_file_id"?: string | null,"received_at"?: string | null,"received_usd"?: number | null,"reference"?: string | null,"status"?: Database["public"]['Enums']["payment_status"],"type"?: Database["public"]['Enums']["payment_type"],"updated_at"?: string,"usdt_covers_usd"?: number | null,"usdt_fee_lost_usd"?: number | null,"usdt_fee_usd"?: number | null
+                    "account_id"?: string,"amount"?: number,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: Database["public"]['Enums']["currency_code"],"difference"?: number | null,"difference_reason"?: string | null,"expected_amount"?: number | null,"id"?: string,"method"?: Database["public"]['Enums']["payment_method"],"notes"?: string | null,"order_id"?: string,"paid_by_intermediary_id"?: string | null,"proof_file_id"?: string | null,"received_at"?: string | null,"received_usd"?: number | null,"reference"?: string | null,"status"?: Database["public"]['Enums']["payment_status"],"type"?: Database["public"]['Enums']["payment_type"],"updated_at"?: string,"usdt_covers_usd"?: number | null,"usdt_fee_lost_usd"?: number | null,"usdt_fee_usd"?: number | null
                   }
                   Relationships: [
                     {
@@ -1228,6 +1302,12 @@ isOneToOne: false
       columns: ["order_id"]
 isOneToOne: false
       referencedRelation: "portal_orders"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "payments_paid_by_intermediary_id_fkey"
+      columns: ["paid_by_intermediary_id"]
+isOneToOne: false
+      referencedRelation: "intermediaries"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "payments_proof_file_fk"

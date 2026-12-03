@@ -22,8 +22,11 @@ export async function sectionBadges(db: SupabaseClient<Database>, role: AppRole)
       .in("status", ["invoiced", "ready_to_ship"]).limit(1000)
       .then(async (r) => {
         if (role === "admin") {
-          const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("status", "awaiting_confirmation");
-          return count ?? 0;
+          const [{ count }, { count: held }] = await Promise.all([
+            db.from("payments").select("id", { count: "exact", head: true }).eq("status", "awaiting_confirmation"),
+            db.from("intermediary_collections").select("id", { count: "exact", head: true }).eq("status", "awaiting_confirmation"),
+          ]);
+          return (count ?? 0) + (held ?? 0);
         }
         return (r.data ?? []).filter((o) => o.payment_awaiting
           || (o.status === "invoiced" && Number(o.deposit_payable) > 0 && Number(o.deposit_confirmed) <= 0)

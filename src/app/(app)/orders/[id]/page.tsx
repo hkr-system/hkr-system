@@ -48,7 +48,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   if (!o) notFound();
   const acc = o.accounts as unknown as { id: string; code: string; name: string; country: string | null; invoice_format: { battery_line_separate?: boolean } | null; intermediaries: { name: string } | null };
 
-  const [listVersions, { data: ov }, { data: lines }, { data: payments }, { data: events }, { data: files }, team, finance, { data: invoice }, { data: issuers }, { data: cnApplied }, { data: cnAll }, { data: cnPending }, { data: intermediaries }, { data: charges }, { data: feeSetting }, { data: fileEvents }, { data: corrections }] = await Promise.all([
+  const [listVersions, { data: ov }, { data: lines }, { data: payments }, { data: events }, { data: files }, team, finance, { data: invoice }, { data: issuers }, { data: cnApplied }, { data: cnAll }, { data: cnPending }, { data: intermediaries }, { data: charges }, { data: feeSetting }, { data: fileEvents }, { data: corrections }, { data: collections }] = await Promise.all([
     orderListVersions(db, id, acc.id),
     db.from("order_overview").select("*").eq("id", id).single(),
     db.from("order_lines").select("id, qty, unit_price_usd, battery_new, battery_unit_usd, battery_option, description, model, storage_gb, colors_mixed, colors, ce_marked, imei_matching_color, price_source, skus(model, storage_gb, color, battery_eligible)").eq("order_id", id).order("sort_order"),
@@ -68,6 +68,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
     db.from("settings").select("value").eq("key", "usdt_fee_pct").maybeSingle(),
     db.from("file_events").select("file_id, action, detail, created_at, user_id, files!inner(owner_id)").eq("files.owner_id", id).order("created_at"),
     db.from("corrections").select("id, target_id, body, created_at, created_by").eq("target_table", "order_events").eq("account_id", acc.id).order("created_at"),
+    db.from("intermediary_collections").select("*").eq("order_id", id).order("created_at"),
   ]);
   const imName = (intermediaries ?? []).find((i) => i.id === o.intermediary_id)?.name ?? null;
   const appliedCn = (cnApplied ?? []).map((a) => ({ id: a.id, credit_note_id: a.credit_note_id, number: (a.credit_notes as unknown as { number: string }).number, amount: Number(a.amount_usd) }));
@@ -83,8 +84,16 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   const status = o.status as OrderStatus;
   const cur = "USD"; // we are always paid in USD, also via an intermediary (Gabriel, Nov 2 2026)
   const cents = (n: number) => Math.round(n * 100) / 100;
-  const dueDeposit = Math.max(0, cents(Number(ov.deposit_payable) - Number(ov.deposit_confirmed)));
-  const dueBalance = Math.max(0, cents(Number(ov.payable_total) - Number(ov.deposit_payable) - Number(ov.balance_confirmed)));
+  // collected by the intermediary (Dec 3 2026): the client has paid that part (to the intermediary), so it is not asked again;
+  // it is NOT received by HKR (Received / Still due stay on real payments)
+  const coll = (collections ?? []).filter((c) => c.status === "confirmed");
+  // (settled ones too: the client paid them, the settlement then counts as a received balance)
+  const collDeposit = coll.filter((c) => c.type === "deposit").reduce((t, c) => t + Number(c.amount_usd), 0);
+  const collBalance = coll.filter((c) => c.type !== "deposit").reduce((t, c) => t + Number(c.amount_usd), 0);
+  const held = (collections ?? []).filter((c) => !c.settled_payment_id).reduce((t, c) => t + Number(c.amount_usd), 0);
+  const dueDeposit = Math.max(0, cents(Number(ov.deposit_payable) - Number(ov.deposit_confirmed) - collDeposit));
+  const dueBalance = Math.max(0, cents(Number(ov.payable_total) - Number(ov.deposit_payable) - Number(ov.balance_confirmed) - collBalance
+    - Math.max(0, collDeposit - Math.max(0, Number(ov.deposit_payable) - Number(ov.deposit_confirmed)))));
   // indicators (Gabriel, Nov 3 2026): what the client owes, what reached us, what waits for an admin
   const received = (payments ?? []).filter((p) => p.status === "confirmed").reduce((t, p) => t + Number(p.amount), 0);
   const awaiting = (payments ?? []).filter((p) => p.status !== "confirmed").reduce((t, p) => t + Number(p.amount), 0);
@@ -134,7 +143,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         </CardContent>
       </Card>
 
-      <OrderIndicators total={Number(o.total_usd)} received={received} awaiting={awaiting} due={stillDue} nextDue={nextDue} />
+      <OrderIndicators total={Number(o.total_usd)} received={received} awaiting={awaiting} due={stillDue} nextDue={nextDue}
+        held={held} dueFrom={o.intermediary_id ? imName : null} />
 
       <OrderTabs initial={tab} tabs={[
         { key: "overview", label: "Overview" },
@@ -242,7 +252,9 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             <CardContent>
               <PaymentsPanel orderId={id} accountId={acc.id} accountCode={acc.code} orderNumber={o.number} isAdmin={isAdmin}
                 payments={(payments ?? []) as never} defaultMethod={o.payment_method} payCurrency={cur} dueDeposit={dueDeposit} dueBalance={dueBalance}
-                showForm={editable || dueDeposit + dueBalance > 0} usdtFeePct={Number(feeSetting?.value ?? 0.85) || 0.85}
+                showForm={editable || dueDeposit + dueBalance > 0 || stillDue > 0} usdtFeePct={Number(feeSetting?.value ?? 0.85) || 0.85}
+                collections={(collections ?? []) as never} intermediaries={(intermediaries ?? []).map((i) => ({ id: i.id, name: i.name }))}
+                orderIntermediary={o.intermediary_id && imName ? { id: o.intermediary_id, name: imName } : null}
                 ledger={{ date: o.order_date, label: o.hk_invoice_no ? `Invoice ${o.hk_invoice_no}` : `Order ${o.number} (invoice not approved yet)`, total: Number(o.total_usd),
                   note: appliedCn.length ? `includes credit notes ${appliedCn.map((a) => `${a.number} −${money(a.amount)}`).join(", ")}` : null }} />
             </CardContent>

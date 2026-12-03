@@ -338,10 +338,57 @@ export async function recordPayment(_p: ActionState, fd: FormData): Promise<Acti
     order_id: orderId, account_id: str(fd, "account_id"), type: (str(fd, "type") || "deposit") as PaymentType, amount,
     method, usdt_covers_usd: method === "usdt" ? covers : null, received_at: opt(fd, "received_at"), // empty = not verified yet (Dec 3 2026)
     reference: opt(fd, "reference"), difference_reason: reason, notes: opt(fd, "notes"), proof_file_id: opt(fd, "proof_file_id"),
+    paid_by_intermediary_id: opt(fd, "paid_by_intermediary_id"), // settlement from an intermediary (Dec 3 2026)
   });
   if (error) return { error: friendly(error) };
   refresh(orderId, str(fd, "account_id"));
   return { ok: true, message: "Recorded. An admin confirms it before it counts as paid (SOP P3)." };
+}
+
+// Money collected by an intermediary (Gabriel, Dec 3 2026): the intermediary has it, HKR has not received it. A confirmed deposit
+// counts for Deposit paid; nothing counts as received until the intermediary's USD settlement arrives (a normal payment).
+export async function recordCollection(_p: ActionState, fd: FormData): Promise<ActionState> {
+  await requireRole(STAFF);
+  const db = await createClient();
+  const orderId = str(fd, "order_id");
+  const amount = num(fd, "amount_usd");
+  if (!(amount > 0)) return { error: "Write the part of our USD invoice it covers." };
+  const intermediary = str(fd, "intermediary_id");
+  if (!intermediary) return { error: "Choose the intermediary that has the money." };
+  const cur = str(fd, "original_currency") || "EUR";
+  const orig = str(fd, "original_amount") ? num(fd, "original_amount") : null;
+  const rate = str(fd, "fx_rate") ? num(fd, "fx_rate") : null;
+  if (orig !== null && !(orig > 0)) return { error: "The amount the client paid must be above 0." };
+  if (rate !== null && !(rate > 0)) return { error: "The rate must be above 0." };
+  const { error } = await db.from("intermediary_collections").insert({
+    order_id: orderId, account_id: str(fd, "account_id"), intermediary_id: intermediary,
+    type: (str(fd, "type") || "deposit") as PaymentType, amount_usd: amount,
+    original_currency: ["EUR", "GBP", "USD"].includes(cur) ? cur : "EUR", original_amount: orig, fx_rate: rate,
+    fx_date: opt(fd, "fx_date"), fx_source: opt(fd, "fx_source"), collected_on: opt(fd, "collected_on"),
+    reference: opt(fd, "reference"), notes: opt(fd, "notes"), proof_file_id: opt(fd, "proof_file_id"),
+  });
+  if (error) return { error: friendly(error) };
+  refresh(orderId, str(fd, "account_id"));
+  return { ok: true, message: "Recorded as collected by the intermediary. An admin confirms it; it is not money received by HKR." };
+}
+
+export async function confirmCollection(id: string): Promise<ActionState> {
+  await requireRole(["admin"]);
+  const db = await createClient();
+  const { data, error } = await db.from("intermediary_collections").update({ status: "confirmed" })
+    .eq("id", id).select("order_id, account_id").maybeSingle();
+  if (error) return { error: friendly(error) };
+  if (data) refresh(data.order_id, data.account_id);
+  return { ok: true };
+}
+
+export async function deleteCollection(id: string): Promise<ActionState> {
+  await requireRole(["admin"]);
+  const db = await createClient();
+  const { data, error } = await db.from("intermediary_collections").delete().eq("id", id).select("order_id, account_id").maybeSingle();
+  if (error) return { error: friendly(error) };
+  if (data) refresh(data.order_id, data.account_id);
+  return { ok: true };
 }
 
 export async function confirmPayment(paymentId: string, reason: string | null, valueDate?: string | null): Promise<ActionState> {

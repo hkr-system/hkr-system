@@ -12,6 +12,7 @@ import {
   PAYMENT_TYPE_LABEL, money, nextStatus, type DeliverySetup, type OrderStatus, type PaymentMethod,
 } from "@/lib/orders/constants";
 import { FileUpload } from "@/components/orders/file-upload";
+import { CollectionForm, CollectionsTable, type Collection, type Im } from "@/components/orders/collections";
 import { NativeSelect } from "@/components/native-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,6 +58,7 @@ type Payment = {
   reference: string | null; expected_amount: number | null; difference: number | null; difference_reason: string | null;
   status: "awaiting_confirmation" | "confirmed"; proof_file_id: string | null; notes: string | null;
   received_usd?: number | null; usdt_covers_usd?: number | null; usdt_fee_usd?: number | null; usdt_fee_lost_usd?: number | null;
+  paid_by_intermediary_id?: string | null;
 };
 
 /** The day a payment was recorded, Hong Kong date (yyyy-mm-dd). */
@@ -86,11 +88,16 @@ function ValueDate({ payment, onConfirmDate }: { payment: Payment; onConfirmDate
 
 export type Ledger = { date: string; label: string; total: number; note: string | null };
 
-export function PaymentsPanel({ orderId, accountId, accountCode, orderNumber, payments, isAdmin, defaultMethod, payCurrency, dueDeposit, dueBalance, showForm = true, ledger, usdtFeePct = 0.85 }: {
+export function PaymentsPanel({ orderId, accountId, accountCode, orderNumber, payments, isAdmin, defaultMethod, payCurrency, dueDeposit, dueBalance, showForm = true, ledger, usdtFeePct = 0.85,
+  collections = [], intermediaries = [], orderIntermediary = null }: {
   orderId: string; accountId: string; accountCode: string; orderNumber: string; payments: Payment[]; isAdmin: boolean;
   defaultMethod: PaymentMethod; payCurrency: "USD" | "EUR"; dueDeposit: number; dueBalance: number; showForm?: boolean; ledger?: Ledger;
-  usdtFeePct?: number;
+  usdtFeePct?: number; collections?: Collection[]; intermediaries?: Im[]; orderIntermediary?: Im | null;
 }) {
+  // what happened (Dec 3 2026): money received by HKR, or collected by the intermediary (held, not received)
+  const [mode, setMode] = useState<"received" | "collected">("received");
+  const imName = (id: string | null | undefined) => (id ? intermediaries.find((i) => i.id === id)?.name ?? "intermediary" : null);
+  const settledOn = Object.fromEntries(payments.filter((p) => p.paid_by_intermediary_id).map((p) => [p.id, p.received_at ?? recordedOn(p.created_at)]));
   // mixed order (part USDT, part wire): a USDT payment brings the part it covers + the fee (Gabriel, Nov 4 2026)
   const mixed = defaultMethod === "mixed";
   const [method, setMethod] = useState<"wire" | "usdt">(defaultMethod === "usdt" ? "usdt" : "wire");
@@ -157,6 +164,7 @@ export function PaymentsPanel({ orderId, accountId, accountCode, orderNumber, pa
                     <td className="px-3 py-2 align-top">
                       <span className="font-medium">{PAYMENT_TYPE_LABEL[p.type]}</span>
                       <span className="text-xs text-muted-foreground"> · {PAYMENT_METHOD_LABEL[p.method]}{p.reference ? ` · ${p.reference}` : ""}</span>
+                      {p.paid_by_intermediary_id ? <span className="block text-xs text-muted-foreground" data-testid="settlement">Settlement from {imName(p.paid_by_intermediary_id)}</span> : null}
                       {p.usdt_covers_usd != null ? (
                         <span className="block text-xs text-muted-foreground" data-testid="usdt-split">
                           Received {money(p.received_usd ?? p.amount, p.currency)} in USDT · covers {money(p.usdt_covers_usd, p.currency)} + fee {money(p.usdt_fee_usd ?? 0, p.currency)}
@@ -201,7 +209,7 @@ export function PaymentsPanel({ orderId, accountId, accountCode, orderNumber, pa
             return (
               <tfoot className="border-t-2">
                 <tr className="font-semibold">
-                  <td className="px-3 py-2" colSpan={2}>{due > 0 ? "Balance still due" : "Paid in full"}</td>
+                  <td className="px-3 py-2" colSpan={2}>{due > 0 ? `Balance still due${orderIntermediary ? ` (from ${orderIntermediary.name})` : ""}` : "Paid in full"}</td>
                   <td className="px-3 py-2 text-right">{money(ledger.total, payCurrency)}</td>
                   <td className="px-3 py-2 text-right text-emerald-700">{money(got, payCurrency)}</td>
                   <td className={`px-3 py-2 text-right ${due > 0 ? "text-red-700" : "text-emerald-700"}`} data-testid="ledger-due">{money(due, payCurrency)}</td>
@@ -213,7 +221,21 @@ export function PaymentsPanel({ orderId, accountId, accountCode, orderNumber, pa
         </table>
       </div>
 
-      {showForm ? <form action={action} className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-3" data-testid="payment-form">
+      <CollectionsTable rows={collections} intermediaries={intermediaries} isAdmin={isAdmin} settledOn={settledOn} />
+
+      {showForm && intermediaries.length ? (
+        <div className="flex flex-wrap gap-2 text-sm" role="radiogroup" aria-label="What happened" data-testid="payment-mode">
+          {([["received", "Payment received by HKR"], ["collected", "Collected by the intermediary (not received yet)"]] as const).map(([k, l]) => (
+            <button key={k} type="button" role="radio" aria-checked={mode === k} onClick={() => setMode(k)}
+              className={`rounded-full border px-3 py-1 ${mode === k ? "bg-foreground text-background" : ""}`}>{l}</button>
+          ))}
+        </div>
+      ) : null}
+      {showForm && mode === "collected" ? (
+        <CollectionForm orderId={orderId} accountId={accountId} accountCode={accountCode} orderNumber={orderNumber}
+          intermediaries={intermediaries} defaultIntermediary={orderIntermediary?.id ?? null} dueDeposit={dueDeposit} />
+      ) : null}
+      {showForm && mode === "received" ? <form action={action} className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-3" data-testid="payment-form">
         <p className="text-sm font-medium sm:col-span-3">Record a payment proof (SOP P3)</p>
         <input type="hidden" name="order_id" value={orderId} />
         <input type="hidden" name="account_id" value={accountId} />
@@ -248,6 +270,15 @@ export function PaymentsPanel({ orderId, accountId, accountCode, orderNumber, pa
                 {due !== null && split.applied < Number(covers) - 0.004 ? ` · ${money(Number(covers) - split.applied, payCurrency)} of the part covered is still due.` : ""}
               </span>
             ) : null}
+          </div>
+        ) : null}
+        {orderIntermediary || collections.length ? (
+          <div className="grid gap-1.5"><Label>Paid by</Label>
+            <NativeSelect name="paid_by_intermediary_id" defaultValue={orderIntermediary?.id ?? ""} aria-label="Paid by">
+              <option value="">The client, directly</option>
+              {intermediaries.map((i) => <option key={i.id} value={i.id}>{i.name} (settlement)</option>)}
+            </NativeSelect>
+            <span className="text-xs text-muted-foreground">A settlement must cover what is still due in USD; any shortfall is owed by the intermediary.</span>
           </div>
         ) : null}
         <div className="grid gap-1.5"><Label>Bank value date (if known)</Label><Input type="date" name="received_at" defaultValue="" aria-label="Bank value date" />

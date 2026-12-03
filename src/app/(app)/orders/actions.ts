@@ -336,7 +336,7 @@ export async function recordPayment(_p: ActionState, fd: FormData): Promise<Acti
   if (covers !== null && !(covers > 0)) return { error: "Write the part of the invoice this USDT payment covers (US$)." };
   const { error } = await db.from("payments").insert({
     order_id: orderId, account_id: str(fd, "account_id"), type: (str(fd, "type") || "deposit") as PaymentType, amount,
-    method, usdt_covers_usd: method === "usdt" ? covers : null, received_at: str(fd, "received_at") || new Date().toISOString().slice(0, 10),
+    method, usdt_covers_usd: method === "usdt" ? covers : null, received_at: opt(fd, "received_at"), // empty = not verified yet (Dec 3 2026)
     reference: opt(fd, "reference"), difference_reason: reason, notes: opt(fd, "notes"), proof_file_id: opt(fd, "proof_file_id"),
   });
   if (error) return { error: friendly(error) };
@@ -344,11 +344,23 @@ export async function recordPayment(_p: ActionState, fd: FormData): Promise<Acti
   return { ok: true, message: "Recorded. An admin confirms it before it counts as paid (SOP P3)." };
 }
 
-export async function confirmPayment(paymentId: string, reason: string | null): Promise<ActionState> {
+export async function confirmPayment(paymentId: string, reason: string | null, valueDate?: string | null): Promise<ActionState> {
   await requireRole(["admin"]);
   const db = await createClient();
   const { data, error } = await db.from("payments")
-    .update({ status: "confirmed", ...(reason ? { difference_reason: reason } : {}) })
+    .update({ status: "confirmed", ...(reason ? { difference_reason: reason } : {}), ...(valueDate ? { received_at: valueDate } : {}) })
+    .eq("id", paymentId).select("order_id, account_id").maybeSingle();
+  if (error) return { error: friendly(error) };
+  if (data) refresh(data.order_id, data.account_id);
+  return { ok: true };
+}
+
+/** Bank value date seen on the statement (admin): empty = not verified yet. */
+export async function setPaymentValueDate(paymentId: string, valueDate: string | null): Promise<ActionState> {
+  await requireRole(["admin"]);
+  if (valueDate && !/^\d{4}-\d{2}-\d{2}$/.test(valueDate)) return { error: "Write a date." };
+  const db = await createClient();
+  const { data, error } = await db.from("payments").update({ received_at: valueDate || null })
     .eq("id", paymentId).select("order_id, account_id").maybeSingle();
   if (error) return { error: friendly(error) };
   if (data) refresh(data.order_id, data.account_id);

@@ -1,10 +1,10 @@
 "use client";
 
 import { usdtPart } from "@/lib/orders/calc";
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
-  addOrderNote, confirmPayment, deletePayment, loadImeis, recordPayment, saveShipping, setOrderStatus, type ActionState,
+  addOrderNote, confirmPayment, deletePayment, loadImeis, recordPayment, saveShipping, setOrderStatus, setPaymentValueDate, type ActionState,
 } from "@/app/(app)/orders/actions";
 import { parseImeis } from "@/lib/orders/imei";
 import {
@@ -53,11 +53,36 @@ export function StatusControls({ orderId, status, isAdmin }: { orderId: string; 
 }
 
 type Payment = {
-  id: string; type: "deposit" | "balance" | "other"; amount: number; currency: "USD" | "EUR"; method: PaymentMethod; received_at: string;
+  id: string; type: "deposit" | "balance" | "other"; amount: number; currency: "USD" | "EUR"; method: PaymentMethod; received_at: string | null; created_at: string;
   reference: string | null; expected_amount: number | null; difference: number | null; difference_reason: string | null;
   status: "awaiting_confirmation" | "confirmed"; proof_file_id: string | null; notes: string | null;
   received_usd?: number | null; usdt_covers_usd?: number | null; usdt_fee_usd?: number | null; usdt_fee_lost_usd?: number | null;
 };
+
+/** The day a payment was recorded, Hong Kong date (yyyy-mm-dd). */
+function recordedOn(iso: string) {
+  return new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Hong_Kong" });
+}
+
+// Bank value date (Dec 3 2026): empty = "Not verified yet". The admin writes it from the statement; on a payment waiting for
+// confirmation the date goes with "Confirm credit", on a confirmed one it is saved when the box loses focus.
+function ValueDate({ payment, onConfirmDate }: { payment: Payment; onConfirmDate: (d: string | null) => void }) {
+  const router = useRouter();
+  const [v, setV] = useState(payment.received_at ?? "");
+  const [busy, start] = useTransition();
+  const save = () => {
+    if ((v || null) === payment.received_at) return;
+    if (payment.status !== "confirmed") { onConfirmDate(v || null); return; }
+    start(async () => { await setPaymentValueDate(payment.id, v || null); router.refresh(); });
+  };
+  return (
+    <span className="grid gap-0.5">
+      <Input type="date" value={v} disabled={busy} onChange={(e) => { setV(e.target.value); if (payment.status !== "confirmed") onConfirmDate(e.target.value || null); }}
+        onBlur={save} className="h-7 w-36 text-xs" aria-label="Bank value date (admin)" data-testid="value-date" />
+      {!v ? <span className="text-xs font-medium text-amber-700">Not verified yet</span> : null}
+    </span>
+  );
+}
 
 export type Ledger = { date: string; label: string; total: number; note: string | null };
 
@@ -81,6 +106,7 @@ export function PaymentsPanel({ orderId, accountId, accountCode, orderNumber, pa
   const split = usdtMixed && covers && amount ? usdtPart(Number(amount), Number(covers), usdtFeePct) : null;
   const diff = due !== null && amount ? (split ? split.applied : Number(amount)) - due : null;
   const reasonLabel = (k: string | null) => DIFFERENCE_REASONS.find(([v]) => v === k)?.[1] ?? "";
+  const valueDates = useRef<Record<string, string | null>>({});
 
   return (
     <div className="grid gap-4" data-testid="payments">
@@ -90,7 +116,7 @@ export function PaymentsPanel({ orderId, accountId, accountCode, orderNumber, pa
         <table className="w-full min-w-[640px] text-sm" data-tabular>
           <thead className="bg-muted/50 text-xs text-muted-foreground">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">Date</th>
+              <th className="px-3 py-2 text-left font-medium">Value date</th>
               <th className="px-3 py-2 text-left font-medium">Description</th>
               <th className="px-3 py-2 text-right font-medium">Charge</th>
               <th className="px-3 py-2 text-right font-medium">Received</th>
@@ -110,7 +136,8 @@ export function PaymentsPanel({ orderId, accountId, accountCode, orderNumber, pa
               </tr>
             ) : null}
             {(() => {
-              const sorted = [...payments].sort((a, b) => (a.status === b.status ? a.received_at.localeCompare(b.received_at) : a.status === "confirmed" ? -1 : 1));
+              const day = (p: Payment) => p.received_at ?? recordedOn(p.created_at);
+              const sorted = [...payments].sort((a, b) => (a.status === b.status ? day(a).localeCompare(day(b)) : a.status === "confirmed" ? -1 : 1));
               // running balance after each confirmed payment
               const balances = sorted.reduce<number[]>((acc, p, i) => {
                 const prev = i ? acc[i - 1] : ledger?.total ?? 0;
@@ -122,7 +149,11 @@ export function PaymentsPanel({ orderId, accountId, accountCode, orderNumber, pa
                 const bal = balances[i];
                 return (
                   <tr key={p.id} className={`border-t ${ok ? "" : "bg-amber-50/50"}`} data-testid="payment-row">
-                    <td className="px-3 py-2 whitespace-nowrap align-top">{p.received_at}</td>
+                    <td className="px-3 py-2 whitespace-nowrap align-top" data-testid="payment-date">
+                      {isAdmin ? <ValueDate payment={p} onConfirmDate={(d) => (valueDates.current[p.id] = d)} />
+                        : p.received_at ?? <span className="text-xs font-medium text-amber-700">Not verified yet</span>}
+                      <span className="block text-xs text-muted-foreground">recorded {recordedOn(p.created_at)}</span>
+                    </td>
                     <td className="px-3 py-2 align-top">
                       <span className="font-medium">{PAYMENT_TYPE_LABEL[p.type]}</span>
                       <span className="text-xs text-muted-foreground"> · {PAYMENT_METHOD_LABEL[p.method]}{p.reference ? ` · ${p.reference}` : ""}</span>
@@ -150,7 +181,7 @@ export function PaymentsPanel({ orderId, accountId, accountCode, orderNumber, pa
                         <span className={`text-xs font-medium ${ok ? "text-emerald-700" : "text-amber-700"}`}>{ok ? "Confirmed" : "Awaiting confirmation"}</span>
                         {isAdmin && !ok ? (
                           <Button size="xs" disabled={busy} data-testid="confirm-payment"
-                            onClick={() => start(async () => { await confirmPayment(p.id, null); router.refresh(); })}>Confirm credit</Button>
+                            onClick={() => start(async () => { await confirmPayment(p.id, null, valueDates.current[p.id] ?? p.received_at); router.refresh(); })}>Confirm credit</Button>
                         ) : null}
                         {isAdmin ? (
                           <Button size="xs" variant="ghost" disabled={busy}
@@ -219,7 +250,8 @@ export function PaymentsPanel({ orderId, accountId, accountCode, orderNumber, pa
             ) : null}
           </div>
         ) : null}
-        <div className="grid gap-1.5"><Label>Value date</Label><Input type="date" name="received_at" defaultValue={new Date().toISOString().slice(0, 10)} /></div>
+        <div className="grid gap-1.5"><Label>Bank value date (if known)</Label><Input type="date" name="received_at" defaultValue="" aria-label="Bank value date" />
+          <span className="text-xs text-muted-foreground">Empty = “Not verified yet”; the admin writes it from the statement.</span></div>
         <div className="grid gap-1.5"><Label>Reference (MT103 / TXID)</Label><Input name="reference" /></div>
         <div className="grid gap-1.5"><Label>Reason of a difference</Label>
           <NativeSelect name="difference_reason" defaultValue="">

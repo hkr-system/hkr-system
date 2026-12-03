@@ -245,6 +245,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"corrections": {
+                  Row: {
+                    "account_id": string,"body": string,"created_at": string,"created_by": string | null,"id": string,"target_id": string,"target_table": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_id": string,"body": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"target_id": string,"target_table": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "account_id"?: string,"body"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"target_id"?: string,"target_table"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "corrections_account_id_fkey"
+      columns: ["account_id"]
+isOneToOne: false
+      referencedRelation: "accounts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "corrections_account_id_fkey"
+      columns: ["account_id"]
+isOneToOne: false
+      referencedRelation: "portal_account"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"credit_note_applications": {
                   Row: {
                     "account_id": string,"amount_usd": number,"created_at": string,"created_by": string | null,"credit_note_id": string,"id": string,"order_id": string,"updated_at": string

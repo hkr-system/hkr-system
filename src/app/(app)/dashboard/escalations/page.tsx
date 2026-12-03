@@ -11,6 +11,7 @@ import { SectionTabs } from "@/components/sales/tabs";
 import { CopyButton } from "@/components/dashboard/copy-button";
 import { DecideForm, EscalationForm } from "@/components/dashboard/escalation-forms";
 import { Badge } from "@/components/ui/badge";
+import { AddCorrection } from "@/components/corrections/corrections";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
@@ -25,13 +26,14 @@ export default async function EscalationsPage({ searchParams }: PageProps<"/dash
   const sp = await searchParams;
   const show = sp.status === "closed" ? "closed" : "open";
   const db = await createClient();
-  const [{ data: rows }, { data: accounts }, { data: orders }, { data: people }, { count: openCount }] = await Promise.all([
+  const [{ data: rows }, { data: accounts }, { data: orders }, { data: people }, { count: openCount }, { data: corrections }] = await Promise.all([
     db.from("escalations").select("*, accounts(code, name), orders(number, total_usd)").eq("status", show)
       .order(show === "open" ? "answer_by" : "decided_at", { ascending: show === "open", nullsFirst: false }).limit(200),
     db.from("accounts").select("id, code, name").neq("status", "closed").order("code"),
     db.from("orders").select("id, account_id, number, status").not("status", "in", "(closed)").order("order_date", { ascending: false }).limit(2000),
     db.from("profiles").select("user_id, full_name, email"),
     db.from("escalations").select("id", { count: "exact", head: true }).eq("status", "open"),
+    db.from("corrections").select("id, target_id, body, created_at, created_by").eq("target_table", "escalations").order("created_at").limit(2000),
   ]);
   const name = new Map((people ?? []).map((p) => [p.user_id, p.full_name || p.email]));
   const now = new Date().toISOString();
@@ -71,11 +73,14 @@ export default async function EscalationsPage({ searchParams }: PageProps<"/dash
           const acc = e.accounts as unknown as { code: string; name: string } | null;
           const ord = e.orders as unknown as { number: string; total_usd: number } | null;
           const late = e.status === "open" && e.answer_by && e.answer_by < now;
+          const fixes = (corrections ?? []).filter((c) => c.target_id === e.id).map((c) => ({
+            ...c, when: formatDateTime(c.created_at, user.timezone), who: c.created_by ? name.get(c.created_by) ?? "—" : "System",
+          }));
           const msg = escalationText({
             client: `${acc?.code ?? ""} ${acc?.name ?? ""}`.trim(), order: ord?.number ?? null, invoiceValue: ord ? Number(ord.total_usd) : null,
             what_happened: e.what_happened, evidence: e.evidence, figures: e.figures, client_asks: e.client_asks, proposal: e.proposal,
             answer_by: e.answer_by ? `${formatDateTime(e.answer_by, "Asia/Hong_Kong")} HK · ${formatDateTime(e.answer_by, "America/El_Salvador")} SV` : null,
-          });
+          }) + (fixes.length ? `\n\nCorrections:\n${fixes.map((c) => `- ${c.when} (${c.who}): ${c.body}`).join("\n")}` : "");
           return (
             <Card key={e.id} id={`e-${e.id}`} className={cn("scroll-mt-20", late && "border-red-300")} data-testid="escalation">
               <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
@@ -89,12 +94,14 @@ export default async function EscalationsPage({ searchParams }: PageProps<"/dash
                   </CardDescription>
                 </div>
                 <div className="flex items-center gap-2">
+                  {fixes.length ? <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100" data-testid="escalation-corrected">Corrected</Badge> : null}
                   {e.status === "closed" ? <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100">Answered</Badge> : <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100">Waiting for the SD</Badge>}
                   <CopyButton text={msg} label="Copy for the SD" />
                 </div>
               </CardHeader>
               <CardContent className="grid gap-3">
                 <pre className="overflow-x-auto rounded-lg bg-muted/50 p-3 text-xs leading-relaxed whitespace-pre-wrap">{msg}</pre>
+                {user.role === "admin" || e.created_by === user.id ? <div><AddCorrection target="escalations" id={e.id} /></div> : null}
                 {e.decision ? (
                   <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3 text-sm" data-testid="decision">
                     <span className="font-medium">SD decision{e.decided_by ? ` (${name.get(e.decided_by) ?? ""}${e.decided_at ? `, ${formatDateTime(e.decided_at, user.timezone)}` : ""})` : ""}:</span> {e.decision}

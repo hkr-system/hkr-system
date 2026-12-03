@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { NoAccess } from "@/components/no-access";
 import { OrderStatusBadge } from "@/components/accounts/badges";
 import { ManagedFiles } from "@/components/files/managed-files";
+import { AddCorrection, CorrectionList } from "@/components/corrections/corrections";
 import { NoteForm, PaymentsPanel, ShippingPanel, StatusControls } from "@/components/orders/order-panels";
 import { FileUpload } from "@/components/orders/file-upload";
 import { InvoicePanel, type InvoiceRow } from "@/components/orders/invoice-panel";
@@ -47,7 +48,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   if (!o) notFound();
   const acc = o.accounts as unknown as { id: string; code: string; name: string; country: string | null; invoice_format: { battery_line_separate?: boolean } | null; intermediaries: { name: string } | null };
 
-  const [listVersions, { data: ov }, { data: lines }, { data: payments }, { data: events }, { data: files }, team, finance, { data: invoice }, { data: issuers }, { data: cnApplied }, { data: cnAll }, { data: cnPending }, { data: intermediaries }, { data: charges }, { data: feeSetting }, { data: fileEvents }] = await Promise.all([
+  const [listVersions, { data: ov }, { data: lines }, { data: payments }, { data: events }, { data: files }, team, finance, { data: invoice }, { data: issuers }, { data: cnApplied }, { data: cnAll }, { data: cnPending }, { data: intermediaries }, { data: charges }, { data: feeSetting }, { data: fileEvents }, { data: corrections }] = await Promise.all([
     orderListVersions(db, id, acc.id),
     db.from("order_overview").select("*").eq("id", id).single(),
     db.from("order_lines").select("id, qty, unit_price_usd, battery_new, battery_unit_usd, battery_option, description, model, storage_gb, colors_mixed, colors, ce_marked, imei_matching_color, price_source, skus(model, storage_gb, color, battery_eligible)").eq("order_id", id).order("sort_order"),
@@ -66,6 +67,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
     db.from("order_charges").select("description, qty, unit_usd, amount_usd").eq("order_id", id).order("sort_order"),
     db.from("settings").select("value").eq("key", "usdt_fee_pct").maybeSingle(),
     db.from("file_events").select("file_id, action, detail, created_at, user_id, files!inner(owner_id)").eq("files.owner_id", id).order("created_at"),
+    db.from("corrections").select("id, target_id, body, created_at, created_by").eq("target_table", "order_events").eq("account_id", acc.id).order("created_at"),
   ]);
   const imName = (intermediaries ?? []).find((i) => i.id === o.intermediary_id)?.name ?? null;
   const appliedCn = (cnApplied ?? []).map((a) => ({ id: a.id, credit_note_id: a.credit_note_id, number: (a.credit_notes as unknown as { number: string }).number, amount: Number(a.amount_usd) }));
@@ -301,15 +303,26 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             <CardContent className="grid gap-3">
               <NoteForm orderId={id} accountId={acc.id} />
               <ul className="grid gap-2 text-sm" data-testid="order-timeline">
-                {(events ?? []).map((e) => (
-                  <li key={e.id} className="border-l-2 pl-2">
-                    <span className="block text-xs text-muted-foreground">{formatDateTime(e.created_at, user.timezone)} · {e.user_id ? names.get(e.user_id) ?? "—" : "System"}</span>
-                    {e.kind === "status"
-                      ? e.from_status ? `${ORDER_STATUS_LABEL[e.from_status as OrderStatus]} → ${ORDER_STATUS_LABEL[e.to_status as OrderStatus]}` : `${e.body ?? "Created"} (${ORDER_STATUS_LABEL[e.to_status as OrderStatus]})`
-                      : e.body}
-                    {e.file_id ? <a href={`/api/files/${e.file_id}`} target="_blank" rel="noreferrer" className="ml-1 text-xs underline">file</a> : null}
-                  </li>
-                ))}
+                {(events ?? []).map((e) => {
+                  // a note is never rewritten: corrections are linked to it and the original shows as superseded (Dec 3 2026)
+                  const fixes = (corrections ?? []).filter((c) => c.target_id === e.id).map((c) => ({
+                    ...c, when: formatDateTime(c.created_at, user.timezone), who: c.created_by ? names.get(c.created_by) ?? "—" : "System",
+                  }));
+                  return (
+                    <li key={e.id} className="border-l-2 pl-2" data-testid={e.kind === "note" ? "timeline-note" : undefined}>
+                      <span className="block text-xs text-muted-foreground">{formatDateTime(e.created_at, user.timezone)} · {e.user_id ? names.get(e.user_id) ?? "—" : "System"}
+                        {fixes.length ? <span className="ml-1 font-medium text-amber-800" data-testid="superseded">· Superseded by a correction</span> : null}</span>
+                      <span className={fixes.length ? "text-muted-foreground line-through" : undefined}>
+                        {e.kind === "status"
+                          ? e.from_status ? `${ORDER_STATUS_LABEL[e.from_status as OrderStatus]} → ${ORDER_STATUS_LABEL[e.to_status as OrderStatus]}` : `${e.body ?? "Created"} (${ORDER_STATUS_LABEL[e.to_status as OrderStatus]})`
+                          : e.body}
+                      </span>
+                      {e.file_id ? <a href={`/api/files/${e.file_id}`} target="_blank" rel="noreferrer" className="ml-1 text-xs underline">file</a> : null}
+                      <CorrectionList items={fixes} />
+                      {e.kind === "note" && (isAdmin || e.user_id === user.id) ? <div><AddCorrection target="order_events" id={e.id} /></div> : null}
+                    </li>
+                  );
+                })}
               </ul>
             </CardContent>
           </Card></div>

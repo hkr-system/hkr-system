@@ -300,7 +300,11 @@ export async function saveLeadIntro(_p: PlState, fd: FormData): Promise<PlState>
   await requireRole(["admin"]);
   const value = { iphone: String(fd.get("iphone") ?? "").slice(0, 2000), samsung: String(fd.get("samsung") ?? "").slice(0, 2000) };
   const db = await createClient();
-  const { error } = await db.from("settings").update({ value }).eq("key", "lead_list_intro");
+  // upsert: works even where migration 20261204010000 has not run (admin may insert settings)
+  const { error } = await db.from("settings").upsert({
+    key: "lead_list_intro", category: "engine", label: "Lead price list: text after the header", value, confidential: false, sort_order: 181,
+    description: "Printed after the date / terms line of the lead list (Text and WhatsApp), per brand. Empty = nothing.",
+  }, { onConflict: "key" });
   if (error) return { error: friendly(error) };
   revalidatePath("/price-lists");
   return { ok: true, message: "Saved: the next Text / WhatsApp lead lists include it." };

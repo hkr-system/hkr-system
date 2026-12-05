@@ -711,8 +711,9 @@ gabriel.demo@ (admin), yessica.demo@ (bd), arslan.demo@ (bd, no accounts), atrey
   company's name never on the file. No record of sends to leads (Gabriel: download only). pgTAP `25_lead_price_list`,
   e2e `tests/e2e/lead-list.cjs`.
 - Text block (Gabriel, Dec 4 2026): setting `lead_list_intro` {iphone, samsung} (not confidential) printed right after the
-  "Date … · Grade A+++ · USD · FOB Hong Kong" line of the Text and WhatsApp lead lists (`OutMeta.intro`, `introLines` in lead-list.ts;
-  also in door-to-door). Admin edits it in the Lead price list card — ONE ✏️ for the % and the text (one pencil per card).
+  "Date … · Grade A+++ · USD · FOB Hong Kong" line of the Text and WhatsApp lead lists AND client lists (Gabriel: "también para los que
+  ya son clientes"; `OutMeta.intro`, `introLines` in intro.ts, used by lead-list.ts and service.ts loadListDoc; not on the internal
+  base list; also in door-to-door). Admin edits it in the Lead price list card — ONE ✏️ for the % and the text (one pencil per card).
   Gabriel's wording (New Grade, Physical SIM, 80%+ BH, new battery +$/unit, warranty) lives only in the hosted setting, not in the repo.
 
 ## Price changes on every output (Gabriel, Nov 24 2026)

@@ -11,7 +11,7 @@ export function LeadIntroForm({ iphone, samsung, bare = false }: { iphone: strin
   const [state, action, pending] = useActionState<PlState, FormData>(saveLeadIntro, {});
   const form = (
       <form action={action} className="grid gap-2" data-testid="lead-intro-form">
-        <p className="text-xs text-muted-foreground">Text after the date line (Text and WhatsApp lead lists). *bold* shows as bold in WhatsApp. Empty = nothing.</p>
+        <p className="text-xs text-muted-foreground">Text after the date line of the Text and WhatsApp price lists — lead lists AND client lists. *bold* shows as bold in WhatsApp. Empty = nothing.</p>
         <div className="grid gap-3 md:grid-cols-2">
           <label className="grid gap-1 text-xs text-muted-foreground">iPhone
             <Textarea name="iphone" defaultValue={iphone} rows={9} className="font-mono text-xs text-foreground" aria-label="iPhone lead list text" />

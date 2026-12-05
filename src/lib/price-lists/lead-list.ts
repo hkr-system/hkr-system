@@ -4,6 +4,7 @@ import type { Brand } from "@/lib/brands";
 import { todayIn } from "@/lib/format";
 import { loadD2DCompanies, type D2DChoices } from "./d2d-service";
 import type { OutMeta, OutRow } from "./outputs";
+import { introLines } from "./intro";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 
@@ -34,12 +35,6 @@ export async function loadLeadListDoc(db: Db, brand: Brand): Promise<{ rows: Out
 /** Door-to-door choices for a lead list: every company with an active set-up (no client market to check). */
 export async function loadLeadD2DChoices(db: Db): Promise<D2DChoices> {
   return { eligible: true, companies: await loadD2DCompanies(db) };
-}
-
-/** The admin's text block for a brand (setting lead_list_intro), as lines; empty → none. */
-export function introLines(value: unknown, brand: Brand): string[] | undefined {
-  const t = String((value as Record<string, unknown> | null)?.[brand] ?? "").replace(/\r/g, "").replace(/^\n+|\s+$/g, "");
-  return t ? t.split("\n") : undefined;
 }
 
 export const leadFileBase = (brand: Brand, date: string) => `HKR_PL${brand === "samsung" ? "-SAMSUNG" : ""}_${date}`;

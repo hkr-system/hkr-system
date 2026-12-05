@@ -52,6 +52,10 @@ const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
   const wi = await (await p.request.get(`${BASE}/api/price-lists/lead/iphone/wa`)).text();
   check(wi.includes('━━━━━━━━━━━━━━\n🔋 New Battery'), 'and in the WhatsApp text');
   check(!(await (await p.request.get(`${BASE}/api/price-lists/lead/samsung/txt`)).text()).includes('Physical SIM'), 'the Samsung lead list keeps its own (empty) text');
+  const { data: cl } = await admin.from('price_lists').select('id').eq('status', 'approved').eq('brand', 'iphone').not('account_id', 'is', null).limit(1).single();
+  const ct = (await (await p.request.get(`${BASE}/api/price-lists/${cl.id}/txt`)).text()).split('\n');
+  check(ct[3] === '🆕 *A+++ "New Grade"* | 📲 Physical SIM' && (await (await p.request.get(`${BASE}/api/price-lists/${cl.id}/wa`)).text()).includes('+$99/unit'),
+    'client lists carry the same text (Text and WhatsApp)');
   const xlsx = await p.request.get(`${BASE}/api/price-lists/lead/iphone/xlsx`);
   check(xlsx.ok() && /HKR_PL_\d{4}-\d{2}-\d{2}\.xlsx/.test(xlsx.headers()['content-disposition'] ?? ''), 'Excel download HKR_PL_<date>.xlsx');
   // EUR door to door: (price ÷ 1.10) + 5 € fixed + 2 € shipping

@@ -4,6 +4,8 @@ import type { Database } from "@/types/database";
 import { compareRows, modelKey } from "./models";
 import { paramsFromSettings, type EngineParams } from "./engine";
 import type { OutMeta } from "./outputs";
+import type { Brand } from "@/lib/brands";
+import { introLines } from "./intro";
 
 type DB = SupabaseClient<Database>;
 
@@ -59,7 +61,9 @@ export async function loadListDoc(db: DB, id: string) {
   // previous version of the same list (client: same account + brand; base: same brand) → ▼ / ▲ on the outputs (Nov 24 2026)
   let pq = db.from("price_lists").select("id").eq("brand", l.brand).neq("status", "draft").lt("version", l.version).order("version", { ascending: false }).limit(1);
   pq = l.account_id ? pq.eq("account_id", l.account_id) : pq.is("account_id", null);
-  const [cur, { data: prevList }] = await Promise.all([loadRows(db, id), pq.maybeSingle()]);
+  const [cur, { data: prevList }, { data: intro }] = await Promise.all([loadRows(db, id), pq.maybeSingle(),
+    // client lists carry the same text block as the lead lists (Gabriel, Dec 4 2026); the internal base list does not
+    l.account_id ? db.from("settings").select("value").eq("key", "lead_list_intro").maybeSingle() : Promise.resolve({ data: null })]);
   const prev = prevList ? new Map((await loadRows(db, prevList.id)).map((r) => [modelKey(r.model, r.storage_gb), r.price_usd])) : null;
   const rows = cur.map((r) => ({
     model: r.model, storage_gb: r.storage_gb, note: r.note, price_usd: r.price_usd,
@@ -69,7 +73,8 @@ export async function loadListDoc(db: DB, id: string) {
   const brand = l.brand === "samsung" ? "Samsung " : "";
   const title = isBase ? `${brand}Base price list v${l.version} (internal — admin only)`
     : `HK Refurbished Stock · ${brand}Price list ${acc?.name ?? ""}`.trim() + (l.status === "draft" ? " (DRAFT)" : "");
-  return { list: l, code: acc?.code ?? null, rows, meta: { title, validFrom: l.valid_from, validUntil: l.valid_until, isBase } as OutMeta };
+  return { list: l, code: acc?.code ?? null, rows, meta: { title, validFrom: l.valid_from, validUntil: l.valid_until, isBase,
+    intro: l.account_id ? introLines(intro?.value, l.brand as Brand) : undefined } as OutMeta };
 }
 
 /** HKR logo for the PDF (traced into the functions by next.config outputFileTracingIncludes). */

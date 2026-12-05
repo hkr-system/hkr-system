@@ -295,7 +295,8 @@ export async function saveLeadExtra(_p: PlState, fd: FormData): Promise<PlState>
   return { ok: true, message: `Saved: lead lists = base + ${Math.round(pct * 100) / 100} %.` };
 }
 
-// Lead price list text block (Dec 4 2026): printed after the date / terms line of the Text and WhatsApp outputs, per brand.
+// Price list text block (Dec 4 2026): printed after the date / terms line of the Text and WhatsApp outputs, per brand —
+// lead lists and client lists.
 export async function saveLeadIntro(_p: PlState, fd: FormData): Promise<PlState> {
   await requireRole(["admin"]);
   const value = { iphone: String(fd.get("iphone") ?? "").slice(0, 2000), samsung: String(fd.get("samsung") ?? "").slice(0, 2000) };
@@ -307,5 +308,5 @@ export async function saveLeadIntro(_p: PlState, fd: FormData): Promise<PlState>
   }, { onConflict: "key" });
   if (error) return { error: friendly(error) };
   revalidatePath("/price-lists");
-  return { ok: true, message: "Saved: the next Text / WhatsApp lead lists include it." };
+  return { ok: true, message: "Saved: the next Text / WhatsApp lead and client lists include it." };
 }

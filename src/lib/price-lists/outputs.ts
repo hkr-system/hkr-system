@@ -11,7 +11,8 @@ const SYM: Record<OutCurrency, string> = { USD: "$", EUR: "€", GBP: "£" };
 export type OutRow = { model: string; storage_gb: number; note: string | null; price_usd: number; prev_price?: number | null };
 // currency / terms / notes: door-to-door lists in EUR (Nov 18 2026) or GBP for the UK (Dec 1 2026); default = USD · FOB Hong Kong, no notes
 export type OutMeta = { title: string; validFrom: string; validUntil: string | null; isBase: boolean;
-  currency?: OutCurrency; terms?: string; notes?: string[] };
+  currency?: OutCurrency; terms?: string; notes?: string[];
+  intro?: string[] };   // lead lists (Dec 4 2026): lines printed right after the date / terms line (Text + WhatsApp)
 
 export const money2 = (n: number) => `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const moneyIn = (n: number, cur: OutCurrency = "USD") =>
@@ -60,7 +61,7 @@ function validity(m: OutMeta) {
 }
 
 export function toPlainText(rows: OutRow[], m: OutMeta) {
-  const lines = [m.title, `${validity(m)} · Grade A+++ · ${termsOf(m)}`, ""];
+  const lines = [m.title, `${validity(m)} · Grade A+++ · ${termsOf(m)}`, ...(m.intro?.length ? ["", ...m.intro] : []), ""];
   for (const g of groupRows(rows)) {
     lines.push(g.label);
     for (const r of g.rows) lines.push(`  ${r.storage_gb}GB  ${moneyIn(r.price_usd, m.currency)}${changeText(r, m.currency)}`);
@@ -71,7 +72,7 @@ export function toPlainText(rows: OutRow[], m: OutMeta) {
 }
 
 export function toWhatsApp(rows: OutRow[], m: OutMeta) {
-  const lines = [`*${m.title}*`, `${validity(m)} · Grade A+++ · ${termsOf(m)}`, ""];
+  const lines = [`*${m.title}*`, `${validity(m)} · Grade A+++ · ${termsOf(m)}`, ...(m.intro?.length ? ["", ...m.intro] : []), ""];
   for (const g of groupRows(rows)) {
     lines.push(`*${g.label}*`);
     for (const r of g.rows) lines.push(`${r.storage_gb}GB — ${moneyIn(r.price_usd, m.currency)}${changeWa(r, m.currency)}`);

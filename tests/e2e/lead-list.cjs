@@ -41,13 +41,24 @@ const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
   const exp = r2(Number(row.price_usd) * 1.02);
   const txt = await (await p.request.get(`${BASE}/api/price-lists/lead/iphone/txt`)).text();
   check(txt.includes(usd(exp)) && txt.startsWith('HK Refurbished Stock · Price list\n') && txt.includes('USD · FOB Hong Kong'), `USD: base × 1.02 (${usd(exp)}), no client name`);
+  // text block after the date line (Dec 4 2026; invented battery price)
+  await p.locator('[data-testid=lead-extra-lock] [data-testid=edit-unlock]').click();
+  await p.fill('[aria-label="iPhone lead list text"]', '🆕 *A+++ "New Grade"* | 📲 Physical SIM\n━━━━━━━━━━━━━━\n🔋 New Battery 100%, 0 Cycles available — +$99/unit');
+  await p.click('[data-testid=lead-intro-save]');
+  await p.waitForSelector('[data-testid=lead-intro-saved]', { timeout: 30000 });
+  const ti = (await (await p.request.get(`${BASE}/api/price-lists/lead/iphone/txt`)).text()).split('\n');
+  check(ti[1].endsWith('USD · FOB Hong Kong') && ti[3] === '🆕 *A+++ "New Grade"* | 📲 Physical SIM' && ti[5].includes('+$99/unit') && ti[6] === '',
+    'the admin\'s text prints right after the date / terms line');
+  const wi = await (await p.request.get(`${BASE}/api/price-lists/lead/iphone/wa`)).text();
+  check(wi.includes('━━━━━━━━━━━━━━\n🔋 New Battery'), 'and in the WhatsApp text');
+  check(!(await (await p.request.get(`${BASE}/api/price-lists/lead/samsung/txt`)).text()).includes('Physical SIM'), 'the Samsung lead list keeps its own (empty) text');
   const xlsx = await p.request.get(`${BASE}/api/price-lists/lead/iphone/xlsx`);
   check(xlsx.ok() && /HKR_PL_\d{4}-\d{2}-\d{2}\.xlsx/.test(xlsx.headers()['content-disposition'] ?? ''), 'Excel download HKR_PL_<date>.xlsx');
   // EUR door to door: (price ÷ 1.10) + 5 € fixed + 2 € shipping
   const d = await (await p.request.get(`${BASE}/api/price-lists/lead/iphone/txt?mode=d2d&via=${co.id}&rate=1.1`)).text();
   check(d.includes(eur(r2(r2(exp / 1.1) + 7))) && !d.includes('Lead D2D Test Co') && d.includes('Customs clearance: +€300.00 per shipment'), 'EUR door to door: converted + fees, company name not on the file');
   // ▼ / ▲ vs the previous version (Nov 24 2026): a new base version with one price down, one up and one new model
-  check(!(await (await p.request.get(`${BASE}/api/price-lists/lead/iphone/wa`)).text()).match(/🟢|🔴|🆕/), 'one base version only: no marks');
+  check(!(await (await p.request.get(`${BASE}/api/price-lists/lead/iphone/wa`)).text()).replace(/^.*New Grade.*$/m, '').match(/🟢|🔴|🆕/), 'one base version only: no marks');
   const { data: oldRows } = await admin.from('price_list_rows').select('model, storage_gb, note, price_usd, sort_order').eq('price_list_id', base.id).order('sort_order');
   const { data: nb } = await admin.from('price_lists').insert({ account_id: null, brand: 'iphone', valid_from: new Date().toISOString().slice(0, 10) }).select('id').single();
   const changed = oldRows.map((r, i) => ({ price_list_id: nb.id, model: r.model, storage_gb: r.storage_gb, note: r.note, sort_order: i,
@@ -82,6 +93,8 @@ const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
   await q.goto(`${BASE}/price-lists`); await q.waitForSelector('[data-testid=lead-list-card]', { timeout: 60000 });
   check((await q.locator('[data-testid=lead-extra-pct]').count()) === 0 && (await q.locator('[data-testid=lead-extra-form]').count()) === 0 && (await q.locator('[data-testid=base-card]').count()) === 0,
     'bd: lead list card without the % and without the base card');
+  check((await q.locator('[data-testid=lead-intro-form]').count()) === 0 && (await (await q.request.get(`${BASE}/api/price-lists/lead/iphone/txt`)).text()).includes('+$99/unit'),
+    'bd: no text editor, but her download carries the admin\'s text');
   check((await (await q.request.get(`${BASE}/api/price-lists/lead/iphone/txt`)).text()).includes('$918.00'), 'bd: downloads the lead list with the admin\'s %');
   await q.close();
 

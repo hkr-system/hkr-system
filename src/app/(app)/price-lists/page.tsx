@@ -19,6 +19,8 @@ import { LIST_STATES, LIST_STATE_HINT, LIST_STATE_LABEL, LIST_STATE_STYLE, count
 import { CHANNEL_LABEL, loadListStates } from "@/lib/price-lists/versions";
 import { cn } from "@/lib/utils";
 import { loadLeadD2DChoices } from "@/lib/price-lists/lead-list";
+import { EditLock } from "@/components/edit-lock";
+import { LeadIntroForm } from "@/components/price-lists/lead-intro-form";
 import { LeadExtraForm } from "@/components/price-lists/lead-extra-form";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
@@ -38,7 +40,7 @@ export default async function PriceListsPage({ searchParams }: PageProps<"/price
   const db = await createClient();
   const today = todayIn(user.timezone);
   const showLead = isAdmin || user.role === "bd";   // lead price list (Nov 24 2026): admin + bd
-  const [accounts, lists, base, states, leadD2D, leadPct, baseVersions] = await Promise.all([
+  const [accounts, lists, base, states, leadD2D, leadPct, baseVersions, leadIntro] = await Promise.all([
     db.from("accounts").select("id, code, name, status").neq("status", "closed").order("code"),
     db.from("price_lists").select("id, account_id, version, status, valid_from, valid_until, rma_c, extra_c")
       .in("status", ["draft", "approved"]).not("account_id", "is", null).eq("brand", brand),
@@ -49,6 +51,7 @@ export default async function PriceListsPage({ searchParams }: PageProps<"/price
     showLead ? loadLeadD2DChoices(db) : Promise.resolve(null),
     isAdmin ? db.from("settings").select("value").eq("key", "lead_list_extra_pct").maybeSingle().then((r) => Number(r.data?.value ?? 0)) : Promise.resolve(0),
     showLead ? db.rpc("price_list_base_versions").then((r) => r.data ?? []) : Promise.resolve([]),
+    isAdmin ? db.from("settings").select("value").eq("key", "lead_list_intro").maybeSingle().then((r) => (r.data?.value ?? {}) as Record<string, string>) : Promise.resolve({} as Record<string, string>),
   ]);
   const leadBrands = BRANDS.filter((b) => baseVersions.some((v) => v.brand === b && v.status === "approved"));
   // state of this brand's list per client (active + onboarding accounts), Nov 19 2026
@@ -114,7 +117,14 @@ export default async function PriceListsPage({ searchParams }: PageProps<"/price
               </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">
-              {isAdmin ? <LeadExtraForm pct={leadPct} /> : null}
+              {isAdmin ? (
+                <EditLock label="Edit" testId="lead-extra-lock">
+                  <div className="grid gap-4">
+                    <LeadExtraForm pct={leadPct} bare />
+                    <LeadIntroForm iphone={leadIntro.iphone ?? ""} samsung={leadIntro.samsung ?? ""} bare />
+                  </div>
+                </EditLock>
+              ) : null}
               {leadBrands.length ? leadBrands.map((b) => (
                 <div key={b} className="grid gap-1 border-t pt-3 first:border-t-0 first:pt-0" data-testid={`lead-list-${b}`}>
                   <GetPriceList href={`/api/price-lists/lead/${b}`} label={`${BRAND_LABEL[b]} lead list`} d2d={leadD2D ?? undefined} />

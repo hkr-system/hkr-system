@@ -36,3 +36,20 @@ describe("price change vs the previous version", () => {
     expect(toWhatsApp(plain, meta)).not.toMatch(/🟢|🔴|🆕/);
   });
 });
+
+describe("lead list text block (Dec 4 2026)", () => {
+  const meta: OutMeta = { title: "HK Refurbished Stock · Price list", validFrom: "2026-12-05", validUntil: null, isBase: false,
+    intro: ['🆕 *A+++ "New Grade"* | 📲 Physical SIM', "━━━━━━━━━━━━━━", "✅ All like new"] };
+  const rows: OutRow[] = [{ model: "iPhone 13", storage_gb: 128, note: null, price_usd: 270.3 }];
+  it("prints right after the date / terms line, then the models", () => {
+    const t = toPlainText(rows, meta).split("\n");
+    expect(t.slice(0, 7)).toEqual(["HK Refurbished Stock · Price list", "Date 05 Dec 2026 · Grade A+++ · USD · FOB Hong Kong", "",
+      '🆕 *A+++ "New Grade"* | 📲 Physical SIM', "━━━━━━━━━━━━━━", "✅ All like new", ""]);
+    expect(t[7]).toBe("iPhone 13");
+    expect(toWhatsApp(rows, meta).split("\n")[3]).toBe('🆕 *A+++ "New Grade"* | 📲 Physical SIM');
+  });
+  it("no block → unchanged", () => {
+    expect(toPlainText(rows, { ...meta, intro: undefined }).split("\n")[2]).toBe("");
+    expect(toPlainText(rows, { ...meta, intro: undefined }).split("\n")[3]).toBe("iPhone 13");
+  });
+});

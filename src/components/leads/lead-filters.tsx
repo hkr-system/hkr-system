@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/native-select";
 import { MARKETS, STAGES, TIERS } from "@/lib/leads/constants";
+import { NOT_CONTACTED_LABEL, OUTREACH_STATUSES } from "@/lib/leads/outreach";
 
 type Props = {
   team: { user_id: string; full_name: string }[];
@@ -26,12 +27,12 @@ export function LeadFilters({ team, sources }: Props) {
   }
 
   const v = (k: string) => params.get(k) ?? "";
-  const hasFilters = ["q", "stage", "tier", "market", "owner", "source", "due"].some((k) => params.get(k));
+  const hasFilters = ["q", "stage", "status", "tier", "market", "owner", "source", "due"].some((k) => params.get(k));
 
   return (
-    <div className="mb-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-7" aria-busy={pending}>
+    <div className="mb-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-8" aria-busy={pending}>
       <Input
-        placeholder="Search company, contact, email…"
+        placeholder="Search company, contact, email, phone…"
         defaultValue={v("q")}
         className="sm:col-span-3 lg:col-span-2"
         onKeyDown={(e) => { if (e.key === "Enter") set("q", (e.target as HTMLInputElement).value.trim()); }}
@@ -42,6 +43,11 @@ export function LeadFilters({ team, sources }: Props) {
         <option value="">All stages</option>
         <option value="open">Open (not Won/Lost)</option>
         {STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
+      </NativeSelect>
+      <NativeSelect value={v("status")} onChange={(e) => set("status", e.target.value)} aria-label="Status">
+        <option value="">All statuses (no Not interested)</option>
+        <option value="none">{NOT_CONTACTED_LABEL}</option>
+        {OUTREACH_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.value === "not_interested" ? "Not interested (hidden list)" : s.label}</option>)}
       </NativeSelect>
       <NativeSelect value={v("tier")} onChange={(e) => set("tier", e.target.value)} aria-label="Tier">
         <option value="">All tiers</option>

@@ -2,10 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { checkSection } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { selectAll } from "@/lib/supabase/select-all";
 import { OPEN_STAGES, STAGES, TIERS, MARKETS, type LeadStage, type LeadTier, type Market } from "@/lib/leads/constants";
 import { countryName } from "@/lib/leads/countries";
 import { loadTeam } from "@/lib/leads/service";
-import { formatDate, todayIn } from "@/lib/format";
+import { formatDate, formatDateTime, todayIn } from "@/lib/format";
+import { isOutreachStatus } from "@/lib/leads/outreach";
+import { OutreachStatusBadge } from "@/components/leads/outreach-badge";
 import { NoAccess } from "@/components/no-access";
 import { PageHeader } from "@/components/coming-soon";
 import { StageBadge, TierBadge } from "@/components/leads/badges";
@@ -37,10 +40,16 @@ export default async function LeadsListPage({ searchParams }: PageProps<"/leads/
   const db = await createClient();
   let query = db
     .from("leads")
-    .select("id, company, contact_name, country, market, stage, tier, score, disqualified, owner_user_id, next_action, next_action_date, source, updated_at", { count: "exact" });
+    .select("id, company, contact_name, country, market, stage, tier, score, disqualified, owner_user_id, next_action, next_action_date, source, updated_at, outreach_status, last_contact_at, phone_e164", { count: "exact" });
 
   const q = p("q").replace(/[%,()]/g, " ").trim();
-  if (q) query = query.or(`company.ilike.%${q}%,contact_name.ilike.%${q}%,email.ilike.%${q}%,city.ilike.%${q}%`);
+  const digits = q.replace(/\D/g, "");
+  if (q) query = query.or(`company.ilike.%${q}%,contact_name.ilike.%${q}%,email.ilike.%${q}%,city.ilike.%${q}%${digits.length >= 4 ? `,phone_e164.ilike.%${digits}%` : ""}`);
+  // "Not interested" is a list of its own: hidden unless it is asked for (Gabriel, Dec 10 2026).
+  const status = p("status");
+  if (status === "none") query = query.is("outreach_status", null);
+  else if (isOutreachStatus(status)) query = query.eq("outreach_status", status);
+  else query = query.or("outreach_status.is.null,outreach_status.neq.not_interested");
   const stage = p("stage");
   if (stage === "open") query = query.in("stage", OPEN_STAGES);
   else if ((STAGES as readonly string[]).includes(stage)) query = query.eq("stage", stage as LeadStage);
@@ -63,7 +72,7 @@ export default async function LeadsListPage({ searchParams }: PageProps<"/leads/
   const [{ data: leads, count }, team, { data: sourceRows }] = await Promise.all([
     query.order("updated_at", { ascending: false }).range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1),
     loadTeam(db),
-    db.from("leads").select("source").limit(5000),
+    selectAll((from, to) => db.from("leads").select("source").order("id").range(from, to)).then((data) => ({ data })),
   ]);
   const names = new Map(team.map((t) => [t.user_id, t.full_name]));
   const sources = [...new Set((sourceRows ?? []).map((r) => r.source))].sort();
@@ -77,7 +86,7 @@ export default async function LeadsListPage({ searchParams }: PageProps<"/leads/
 
   return (
     <>
-      <PageHeader title="All leads" description={`${count ?? 0} leads match.`}>
+      <PageHeader title="All leads" description={`${count ?? 0} leads match.${status === "not_interested" ? " Showing the Not interested list." : " Not interested leads are hidden — choose that status to see them."}`}>
         {readOnly ? <Badge variant="secondary">Read-only for your role</Badge> : (
           <Button asChild size="sm"><Link href="/leads/new">New lead</Link></Button>
         )}
@@ -92,6 +101,8 @@ export default async function LeadsListPage({ searchParams }: PageProps<"/leads/
                 <TableHead>Company</TableHead>
                 <TableHead>Country</TableHead>
                 <TableHead>Stage</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Last contact</TableHead>
                 <TableHead>Owner</TableHead>
                 <TableHead>Next action</TableHead>
                 <TableHead>Source</TableHead>
@@ -107,6 +118,8 @@ export default async function LeadsListPage({ searchParams }: PageProps<"/leads/
                   </TableCell>
                   <TableCell>{countryName(l.country)}{l.market ? <span className="ml-1 text-xs text-muted-foreground">{l.market}</span> : null}</TableCell>
                   <TableCell><StageBadge stage={l.stage} /></TableCell>
+                  <TableCell><OutreachStatusBadge status={l.outreach_status} /></TableCell>
+                  <TableCell className="text-xs text-muted-foreground">{l.last_contact_at ? formatDateTime(l.last_contact_at, user.timezone) : "—"}</TableCell>
                   <TableCell>{l.owner_user_id ? names.get(l.owner_user_id) ?? "—" : <span className="text-muted-foreground">No owner</span>}</TableCell>
                   <TableCell className="max-w-56">
                     {l.next_action_date ? (
@@ -120,7 +133,7 @@ export default async function LeadsListPage({ searchParams }: PageProps<"/leads/
                 </TableRow>
               ))}
               {!leads?.length ? (
-                <TableRow><TableCell colSpan={7} className="py-10 text-center text-muted-foreground">No leads match these filters.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={9} className="py-10 text-center text-muted-foreground">No leads match these filters.</TableCell></TableRow>
               ) : null}
             </TableBody>
           </Table>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { checkSection } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { selectAll } from "@/lib/supabase/select-all";
 import { OPEN_STAGES, STAGES, type LeadStage } from "@/lib/leads/constants";
 import { countryName } from "@/lib/leads/countries";
 import { loadTeam } from "@/lib/leads/service";
@@ -38,9 +39,9 @@ export default async function LeadsOverviewPage({ searchParams }: PageProps<"/le
 
   const [funnel, open, recent, advanced, overdue, won, team, subs, convs, baseUrlRow] = await Promise.all([
     db.rpc("lead_funnel", { p_since: since ?? undefined }),
-    db.from("leads").select("id, stage, tier, market, source, owner_user_id, last_touch_at, stage_changed_at")
-      .in("stage", OPEN_STAGES).eq("disqualified", false).limit(10000),
-    db.from("leads").select("created_at").gte("created_at", daysAgoIso(14)).limit(10000),
+    selectAll((from, to) => db.from("leads").select("id, stage, tier, market, source, owner_user_id, last_touch_at, stage_changed_at")
+      .in("stage", OPEN_STAGES).eq("disqualified", false).order("id").range(from, to)).then((data) => ({ data })),
+    selectAll((from, to) => db.from("leads").select("created_at").gte("created_at", daysAgoIso(14)).order("id").range(from, to)).then((data) => ({ data })),
     db.from("leads").select("id, company, country, stage, tier, score, owner_user_id, next_action, next_action_date, stage_changed_at")
       .in("stage", ADVANCED).eq("disqualified", false)
       .order("stage", { ascending: false }).order("tier").order("score", { ascending: false }).limit(10),

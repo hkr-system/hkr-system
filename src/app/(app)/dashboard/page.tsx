@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { checkSection, userCan } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { selectAll } from "@/lib/supabase/select-all";
 import { ROLE_LABELS } from "@/lib/roles";
 import { HK, loadOps } from "@/lib/dashboard/load";
 import { todayIn } from "@/lib/format";
@@ -49,7 +50,7 @@ export default async function DashboardPage() {
     db.from("rma_units").select("unit_status, batch_id, rma_batches(status, cutoff_date), accounts(intermediary_id), rmas!inner(status)")
       .eq("resolution", "return_hk").in("rmas.status", ["approved", "awaiting_return", "in_batch"]).in("unit_status", ["reported", "verified", "awaiting_shipment"]).limit(5000).then((r) => r.data ?? []),
     role === "account_specialist" || !userCan(user, "leads") ? Promise.resolve([])
-      : db.from("leads").select("stage, tier, created_at").limit(10000).then((r) => r.data ?? []),
+      : selectAll((from, to) => db.from("leads").select("stage, tier, created_at").order("id").range(from, to)),
     role === "account_specialist" ? Promise.resolve([]) : loadSales(db, prevStart, today0),
     role === "admin"
       ? db.from("credit_notes").select("amount, issued_on, status").in("status", ["issued", "applied"]).gte("issued_on", `${today0.slice(0, 4)}-01-01`).then((r) => r.data ?? [])

@@ -12,11 +12,15 @@ import { StageBadge, TierBadge } from "@/components/leads/badges";
 import { LeadForm } from "@/components/leads/lead-form";
 import { EventComposer, NextActionPanel, OwnerPanel, StagePanel } from "@/components/leads/lead-panels";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { updateLead } from "../actions";
 import { StartChat } from "@/components/whatsapp/start-chat";
 import { numberForMarket } from "@/lib/whatsapp/service";
 import { EditLock } from "@/components/edit-lock";
+import { OutreachStatusBadge } from "@/components/leads/outreach-badge";
+import { LeadContactLogger } from "@/components/leads/lead-contact";
+import { outreachLabel, waLink } from "@/lib/leads/outreach";
 
 export const metadata: Metadata = { title: "Lead" };
 
@@ -35,7 +39,7 @@ export default async function LeadPage({ params }: PageProps<"/leads/[id]">) {
   const db = await createClient();
   const [{ data: lead }, { data: events }, team] = await Promise.all([
     db.from("leads").select("*").eq("id", id).maybeSingle(),
-    db.from("lead_events").select("id, kind, body, user_id, created_at").eq("lead_id", id).order("created_at", { ascending: false }).limit(200),
+    db.from("lead_events").select("id, kind, body, user_id, created_at, channel, outcome, occurred_at").eq("lead_id", id).order("created_at", { ascending: false }).limit(200),
     loadTeam(db),
   ]);
   if (!lead) notFound();
@@ -47,6 +51,11 @@ export default async function LeadPage({ params }: PageProps<"/leads/[id]">) {
   ]);
   const names = new Map(team.map((t) => [t.user_id, t.full_name]));
   const workers = team.filter((t) => t.role !== "account_specialist");
+  const contacts = (events ?? [])
+    .filter((e) => e.kind === "contact")
+    .map((e) => ({ ...e, at: e.occurred_at ?? e.created_at }))
+    .sort((a, b) => b.at.localeCompare(a.at));
+  const CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", call: "Call", email: "Email", other: "Other" };
 
   return (
     <>
@@ -57,11 +66,14 @@ export default async function LeadPage({ params }: PageProps<"/leads/[id]">) {
             {lead.company} <TierBadge tier={lead.tier} disqualified={lead.disqualified} />
           </h1>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <OutreachStatusBadge status={lead.outreach_status} />
             <StageBadge stage={lead.stage} />
             <span>{countryName(lead.country)}{lead.market ? ` · ${lead.market}` : ""}</span>
             <span>· Score {lead.score}</span>
             <span>· Source: {lead.source}</span>
+            <span>· Last contact: {lead.last_contact_at ? `${formatDateTime(lead.last_contact_at, user.timezone)} ${shortZone(user.timezone)}` : "never"}</span>
           </p>
+          {lead.source_lists ? <p className="mt-1 max-w-3xl text-xs text-muted-foreground">Lists: {lead.source_lists}</p> : null}
           {lead.disqualified ? (
             <p className="mt-2 text-sm text-destructive" data-testid="disqualified">Disqualified: {lead.disqualify_reason}</p>
           ) : null}
@@ -71,6 +83,39 @@ export default async function LeadPage({ params }: PageProps<"/leads/[id]">) {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <div className="grid min-w-0 gap-6 content-start">
+          <Card data-testid="contact-history">
+            <CardHeader>
+              <CardTitle>Contact history <span className="ml-1 text-sm font-normal text-muted-foreground">{contacts.length} contacts</span></CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-4">
+              {!readOnly ? (
+                <div className="flex flex-wrap items-start gap-3">
+                  {lead.phone_e164 ? (
+                    <Button asChild size="sm" className="bg-[#1F9D55] text-white hover:bg-[#188046]">
+                      <a href={waLink(lead.phone_e164, "", "web").url} target="hkr-whatsapp" rel="noreferrer">Contact on WhatsApp</a>
+                    </Button>
+                  ) : null}
+                  <div className="min-w-0 flex-1"><LeadContactLogger id={lead.id} status={lead.outreach_status} /></div>
+                </div>
+              ) : null}
+              {contacts.length ? (
+                <ol className="grid gap-2 text-sm">
+                  {contacts.map((e) => (
+                    <li key={e.id} className="grid grid-cols-[150px_1fr] gap-3">
+                      <span className="text-xs text-muted-foreground tabular-nums">{formatDateTime(e.at, user.timezone)} {shortZone(user.timezone)}</span>
+                      <span>
+                        <span className="mr-1.5 rounded bg-muted px-1.5 py-0.5 text-xs">{e.channel ? CHANNEL[e.channel] ?? e.channel : "Contact"}</span>
+                        {e.body}
+                        {e.outcome ? <span className="ml-1 text-xs text-muted-foreground">→ {outreachLabel(e.outcome)}</span> : null}
+                        <span className="ml-1 text-xs text-muted-foreground">· {e.user_id ? names.get(e.user_id) ?? "—" : "imported"}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              ) : <p className="text-sm text-muted-foreground">No contact logged yet.</p>}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader><CardTitle>Details</CardTitle></CardHeader>
             <CardContent>
@@ -103,7 +148,7 @@ export default async function LeadPage({ params }: PageProps<"/leads/[id]">) {
                     <div>
                       <p className="whitespace-pre-wrap">{e.body}</p>
                       <p className="text-xs text-muted-foreground">
-                        {formatDateTime(e.created_at, user.timezone)} {shortZone(user.timezone)}
+                        {formatDateTime(e.occurred_at ?? e.created_at, user.timezone)} {shortZone(user.timezone)}
                         {e.user_id ? ` · ${names.get(e.user_id) ?? "—"}` : " · system"}
                       </p>
                     </div>

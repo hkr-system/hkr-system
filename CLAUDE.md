@@ -57,6 +57,7 @@ plain words, one step at a time, and say exactly what to click or paste.
 | Sales KPIs + sales mix (Oct 27 2026) | Orders made/paid/pending, to collect, processing time, cash cycle, average order (also per account); /sales/mix |
 | 6 Price lists — Part A | Built (Nov 2 2026): base list (upload/edit, versions), engine per account (SOP ch. 5), draft → approve, 4 outputs, account tab, portal prices, order prices from the list; adjustable prices per row with colours + margin/markup, client price rules in fixed US$ (Nov 3); Samsung lists next to iPhone (Nov 4). Part B (weekly promotions, Haslet rotation) not started |
 | 5 Dashboard, reports, queues | Built (Nov 3 2026): dashboard per role (§8 widgets + alerts), daily report (SOP P9, copy + 18:00 HK email), client updates (Thursday 3-line drafts EN/ES + RMA ask Tue/Wed), escalations "For the SD" (P8). Sales mix was pulled forward (Oct 27); promotion recommender waits for Phase 6B |
+| Leads → Outreach (Dec 10 2026) | Built: work queues for one-by-one WhatsApp broadcasts / calls from the team's own WhatsApp (wa.me), lead status, contact history per lead, timed sessions, import of broadcast lists with their history |
 | 7 | Not started (go-live pack pulled forward) |
 
 ## Folder layout
@@ -72,7 +73,8 @@ src/
     apply/                 PUBLIC landing + 3-step qualification form (EN/ES): page.tsx (tracking src/ref/utm),
                            landing.tsx (sections), apply-form.tsx, thanks.tsx, texts.ts (all copy), actions.ts
     api/cron/              Vercel Cron routes (need Authorization: Bearer CRON_SECRET)
-    (app)/leads/           Overview dashboard (page.tsx), my-day/, list/, [id]/, board/, new/, import/, actions.ts
+    (app)/leads/           Overview dashboard (page.tsx), my-day/, outreach/ (start + sessions; [id]/ = work screen or summary;
+                           actions.ts), list/, [id]/, board/, new/, import/, actions.ts
     (app)/whatsapp/        inbox (page.tsx, ?c=<conversation>), broadcasts/, templates/, numbers/, actions.ts
     (app)/sales/           Sales dashboard (menu "Sales" = section key "orders"; order pages stay under /orders); mix/ = sales mix
     (app)/rmas/            list (page.tsx), [id]/, new/ (typed or xlsx form import), batches/ (EU Friday batch), credit-notes/ (list, [id], new),
@@ -227,6 +229,7 @@ fixtures/                  (from Phase 3) real templates and sample files given 
 | `node tests/e2e/invoices.cjs` | Invoices browser test (after db:reset): issuer settings, draft, approve, sent files, reopen, roles |
 | `node tests/e2e/dashboard.cjs` | Phase 5 browser test (after db:reset): dashboard per role, daily report + reminders, Thursday/RMA ask queues, escalations |
 | `node tests/e2e/feedback.cjs` | Atreyi's feedback (after db:reset): value date, files rename/replace/archive, corrections, intermediary collections, historical bases, client code |
+| `node tests/e2e/outreach.cjs` | Leads → Outreach (after db:reset; makes its own 40 demo leads): queue, keyboard work screen, summary, 72-hour rule, undo, two users, lead page, hidden Not interested list, import with history, roles |
 | `node tests/e2e/whatsapp.cjs` | Phase 2 browser test (after db:reset, with `npx supabase functions serve --env-file supabase/functions/.env`) |
 
 Docker in Claude's cloud workspace: start it with `dockerd > /tmp/dockerd.log 2>&1 &` before `db:start`.
@@ -304,6 +307,53 @@ gabriel.demo@ (admin), yessica.demo@ (bd), arslan.demo@ (bd, no accounts), atrey
   (created automatically in Brevo folder "HKR System"); example.com / .test emails are never sent.
 - "Replies waiting": stage Replied and no contact logged since entering Replied (Phase 2 adds WhatsApp).
 - Market from country: Europe → EU, Latin America & Caribbean → LATAM, US + territories → US, rest → ROW.
+
+## Leads → Outreach (Gabriel, Dec 10 2026)
+
+- What it is: Gabriel sends broadcasts ONE BY ONE from his own WhatsApp (wa.me links, ~300 an hour). Leads → **Outreach**
+  (`/leads/outreach`, admin + bd) builds the block, opens each chat with the message written, logs every contact and times the
+  session. Nothing is sent by the system; the Cloud API broadcasts (WhatsApp module) are a separate thing.
+- Lead status = Gabriel's list, `leads.outreach_status` (enum `lead_outreach_status`; null = "Not contacted yet"): No response
+  (Sin respuesta) · Contacted · following up · Interested · Qualified · following up · Sample order in progress · Converted · Not
+  qualified · Not interested. Labels and order in `src/lib/leads/outreach.ts`. The status drives the pipeline STAGE one way (trigger
+  `leads_a_outreach_sync`; a stage further along is never pulled back): no_response → Contacted · follow_up / interested → Replied ·
+  qualified → Qualified · sample_order → Sample/Proposal · converted → Won · not_qualified / not_interested → Lost with that reason.
+- **Not interested is never deleted** (Gabriel): it leaves every queue and All leads hides it unless the status filter asks for
+  "Not interested (hidden list)" — the number stays, so a later import cannot bring it back as new.
+- Hot lead = status follow_up / interested / qualified / sample_order (no status yet → stage Replied, Qualified, Meeting,
+  Sample/Proposal). SQL `lead_is_hot`, same rule in outreach.ts.
+- Queue rule (rpc `outreach_start(region, size, message, include_hot)`; plain-code copy `buildQueue`, unit-tested): first the hot
+  leads of EVERY region whose last contact is ≥ 72 h old (oldest first), then the cold leads of ONE region — never contacted first,
+  then the oldest contact. Region = US · EU · UK (country GB, apart from the EU) · LATAM · ROW (`lead_region`); "Auto" = the
+  region whose cold leads have waited longest (so the regions are worked in turn and then start again). Never in a queue: no
+  phone, `whatsapp_status = 'no'`, Won / Lost / converted / not qualified / not interested, disqualified, contacted less than
+  72 h ago, or pending in someone's open session (two people never get the same lead; an advisory lock builds one queue at a time).
+- 72 hours = setting `outreach_follow_up_hours`, measured between two instants (`leads.last_contact_at`, UTC, kept by trigger
+  `lead_events_contact` from every contact) — the same answer in Hong Kong, El Salvador or anywhere. Block sizes 100 / 200 / 300
+  or any number up to 500.
+- Contact history: `lead_events` kind contact now carries `channel` (whatsapp / call / email / other), `outcome` (the status it
+  left), `occurred_at` (when it really happened; imported history is older than the row) and `session_id`. A first contact
+  without a status sets "No response". Lead page: "Contact history" card on top with "Contact on WhatsApp", "Log broadcast
+  message", "Log call made", "Only change the status" (`components/leads/lead-contact.tsx`, action logLeadContact).
+- Sessions: `outreach_sessions` (one open per person; region, message, start / end, pauses) + `outreach_session_leads` (order,
+  hot, result pending / sent / call / skipped / no_whatsapp, status set, note, what the lead was before → Undo). Written ONLY by
+  rpc (`outreach_record`, `outreach_undo`, `outreach_pause`, `outreach_finish`, `outreach_set_message`); read: own sessions,
+  admin all. `outreach_session_data` = the whole work screen in one call; view `outreach_session_stats` for the history table.
+- Work screen (`components/leads/outreach-workspace.tsx`, optimistic, built for speed): ONE big button that never moves —
+  "Open WhatsApp" then "Sent → open next" (Enter does both), so the loop is one press per lead; the message is written in the
+  chat by the link AND copied (too long for a link → chat opens empty, paste); a HOT lead opens without the broadcast text.
+  Keys: Enter, C call, S skip, X not on WhatsApp, M copy, 1–8 status, N note, U undo, P pause, W reopen. Preferences in the
+  browser (`hkr-outreach-prefs`): open with the WhatsApp app (`whatsapp://send`, no browser tab — default) or a wa.me tab, open
+  the next chat by itself, prefill. A double press within 450 ms is ignored.
+- Summary (finished session): leads worked, time worked (pauses not counted), per lead, messages, calls, how the leads were
+  left, contacted by region, every lead. Outreach page: start form with a live count, "Where each region stands", sessions table.
+- Import (Leads → Import): three more columns — "On WhatsApp?" (Sí / Sí (Business) / No → `leads.whatsapp_status`), "Lists it
+  comes from" (`leads.source_lists`), "Past broadcast dates" (ISO `YYYY-MM-DD; …` only — ambiguous dates are refused; each = a
+  contact at 12:00 El Salvador). A lead with dates starts Contacted / No response; undo import still works (history tagged with
+  the batch). Gabriel's "Leads_Consolidados_Difusion" list was cleaned by Claude into one sheet (only numbers on WhatsApp, 2,226;
+  day/month-swapped dates fixed) for Gabriel to load in Leads → Import — the file is NOT in this public repo.
+- App totals over leads read every row (`src/lib/supabase/select-all.ts`): the API gives 1,000 rows per request.
+- pgTAP `32_lead_outreach`, unit `src/lib/leads/outreach.test.ts`, e2e `tests/e2e/outreach.cjs`.
 
 ## WhatsApp rules (Phase 2, decided by Gabriel Oct 2026)
 

@@ -24,6 +24,9 @@ const TARGETS = [
   { key: "business_type", label: "Business type", guess: ["business type", "type", "category"] },
   { key: "volume_units_month", label: "Volume (units/month)", guess: ["volume", "units", "units/month"] },
   { key: "notes", label: "Notes", guess: ["notes", "note", "comments", "notas"] },
+  { key: "whatsapp_status", label: "On WhatsApp? (Yes / Business / No)", guess: ["on whatsapp", "whatsapp status", "¿existe en whatsapp?", "existe en whatsapp"] },
+  { key: "source_lists", label: "Lists it comes from", guess: ["lists", "source lists", "lista de donde viene"] },
+  { key: "broadcast_dates", label: "Past broadcast dates (YYYY-MM-DD; …)", guess: ["broadcast dates", "past broadcasts", "difusiones"] },
 ] as const;
 
 type Sheet = { headers: string[]; rows: string[][] };
@@ -161,7 +164,7 @@ export function Importer({ suggestions }: { suggestions: string[] }) {
               </TableBody>
             </Table>
           </div>
-          <p className="text-xs text-muted-foreground">Rows with a bad email or phone are imported without that value. New leads start in stage New with no owner.</p>
+          <p className="text-xs text-muted-foreground">Rows with a bad email or phone are imported without that value. New leads start in stage New with no owner; a lead that comes with past broadcast dates starts as “No response” with those contacts in its history.</p>
           <div>
             <Button disabled={pending || (preview.counts.new + preview.counts.merge === 0)}
               onClick={() => start(async () => { const r = await runImport(rows, source, fileName); setResult(r); setError(r.error ?? null); if (!r.error) { setPreview(null); setSheet(null); } })}>

@@ -3,9 +3,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { buildLeadFields, scoreFields, type LeadInput } from "./record";
 import type { ScoringConfig } from "./scoring";
+import { clean } from "./normalize";
+import { parseBroadcastDates, parseWhatsappStatus } from "./outreach";
 
 type DB = SupabaseClient<Database>;
-export type ImportRow = LeadInput & { notes?: unknown };
+// whatsapp_status / source_lists / broadcast_dates: the columns of the WhatsApp broadcast lists (Dec 10 2026).
+export type ImportRow = LeadInput & { notes?: unknown; whatsapp_status?: unknown; source_lists?: unknown; broadcast_dates?: unknown };
 
 export const MAX_IMPORT_ROWS = 5000;
 
@@ -45,7 +48,17 @@ async function findExisting(db: DB, emails: string[], phones: string[]) {
 
 // Works out, row by row, what an import would do. Nothing is written.
 export async function planImport(db: DB, rows: ImportRow[]) {
-  const built = rows.map((r, i) => ({ i, input: r, ...buildLeadFields(r) }));
+  const built = rows.map((r, i) => {
+    const b = buildLeadFields(r);
+    const { dates, bad } = parseBroadcastDates(r.broadcast_dates);
+    if (bad.length) b.problems.push(`Broadcast date "${bad.join('", "')}" not read (write it as YYYY-MM-DD).`);
+    const extra = {
+      whatsapp_status: parseWhatsappStatus(r.whatsapp_status),
+      source_lists: clean(r.source_lists),
+      dates,
+    };
+    return { i, input: r, extra, ...b };
+  });
   const emails = [...new Set(built.map((b) => b.fields.email).filter(Boolean) as string[])];
   const phones = [...new Set(built.map((b) => b.fields.phone_e164).filter(Boolean) as string[])];
   const { byEmail, byPhone } = await findExisting(db, emails, phones);
@@ -91,7 +104,15 @@ export async function commitImport(db: DB, rows: ImportRow[], source: string, fi
     .filter(({ p }) => p.status === "new")
     .map(({ b }) => {
       const { columns } = scoreFields(b.fields, config);
-      return { ...b.fields, ...columns, source, stage: "New" as const, import_batch_id: batch.id };
+      // a lead that comes with past broadcasts was already contacted: it starts as "No response"
+      const contacted = b.extra.dates.length > 0;
+      return {
+        ...b.fields, ...columns, source, import_batch_id: batch.id,
+        stage: contacted ? ("Contacted" as const) : ("New" as const),
+        outreach_status: contacted ? ("no_response" as const) : null,
+        whatsapp_status: b.extra.whatsapp_status,
+        source_lists: b.extra.source_lists,
+      };
     });
 
   let created = 0;
@@ -109,7 +130,8 @@ export async function commitImport(db: DB, rows: ImportRow[], source: string, fi
     const current =
       (b.fields.email && existing.byEmail.get(b.fields.email)) || (b.fields.phone_e164 && existing.byPhone.get(b.fields.phone_e164));
     if (!current) continue;
-    const patch = fillEmpty(current, b.fields);
+    const patch = fillEmpty(current, { ...b.fields, source_lists: b.extra.source_lists });
+    if (b.extra.whatsapp_status !== "unknown" && current.whatsapp_status === "unknown") patch.whatsapp_status = b.extra.whatsapp_status;
     if (Object.keys(patch).length) {
       const { columns } = scoreFields({ ...current, ...patch }, config);
       await db.from("leads").update({ ...patch, ...columns }).eq("id", current.id);
@@ -121,6 +143,39 @@ export async function commitImport(db: DB, rows: ImportRow[], source: string, fi
       body: `Found again in import "${source}" (${fileName}). ${Object.keys(patch).length ? `Filled: ${Object.keys(patch).join(", ")}.` : "Nothing new."}${notes}`,
     });
     merged++;
+  }
+
+  // Past broadcasts of the file → the contact history of each lead (new and already known), never twice.
+  const withDates = plan
+    .map((p, idx) => ({ p, b: built[idx] }))
+    .filter(({ p, b }) => (p.status === "new" || p.status === "merge") && b.extra.dates.length > 0);
+  if (withDates.length) {
+    const found = await findExisting(
+      db,
+      [...new Set(withDates.map(({ b }) => b.fields.email).filter(Boolean) as string[])],
+      [...new Set(withDates.map(({ b }) => b.fields.phone_e164).filter(Boolean) as string[])],
+    );
+    const wanted = new Map<string, Set<number>>();
+    for (const { b } of withDates) {
+      const lead = (b.fields.email && found.byEmail.get(b.fields.email)) || (b.fields.phone_e164 && found.byPhone.get(b.fields.phone_e164));
+      if (!lead) continue;
+      const set = wanted.get(lead.id) ?? new Set<number>();
+      b.extra.dates.forEach((d) => set.add(Date.parse(d)));
+      wanted.set(lead.id, set);
+    }
+    for (const part of chunks([...wanted.keys()], 150)) {
+      const { data } = await db.from("lead_events").select("lead_id, occurred_at").eq("kind", "contact").not("occurred_at", "is", null).in("lead_id", part);
+      for (const e of data ?? []) wanted.get(e.lead_id)?.delete(Date.parse(e.occurred_at!));
+    }
+    const events = [...wanted].flatMap(([lead_id, times]) =>
+      [...times].sort().map((t) => ({
+        lead_id, kind: "contact" as const, channel: "whatsapp", occurred_at: new Date(t).toISOString(), user_id: null,
+        body: "WhatsApp broadcast (from the imported list)", data: { import_batch: batch.id },
+      })));
+    for (const part of chunks(events, 500)) {
+      const { error } = await db.from("lead_events").insert(part);
+      if (error) failures.push(`Contact history: ${error.message}`);
+    }
   }
 
   const skipped = plan.filter((p) => p.status === "duplicate" || p.status === "invalid").length;

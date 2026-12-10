@@ -943,14 +943,14 @@ isOneToOne: false
                   ]
                 },"lead_events": {
                   Row: {
-                    "body": string | null,"created_at": string,"created_by": string | null,"data": Json | null,"id": string,"kind": Database["public"]['Enums']["lead_event_kind"],"lead_id": string,"updated_at": string,"user_id": string | null
+                    "body": string | null,"channel": string | null,"created_at": string,"created_by": string | null,"data": Json | null,"id": string,"kind": Database["public"]['Enums']["lead_event_kind"],"lead_id": string,"occurred_at": string | null,"outcome": Database["public"]['Enums']["lead_outreach_status"] | null,"session_id": string | null,"updated_at": string,"user_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "body"?: string | null,"created_at"?: string,"created_by"?: string | null,"data"?: Json | null,"id"?: string,"kind": Database["public"]['Enums']["lead_event_kind"],"lead_id": string,"updated_at"?: string,"user_id"?: string | null
+                    "body"?: string | null,"channel"?: string | null,"created_at"?: string,"created_by"?: string | null,"data"?: Json | null,"id"?: string,"kind": Database["public"]['Enums']["lead_event_kind"],"lead_id": string,"occurred_at"?: string | null,"outcome"?: Database["public"]['Enums']["lead_outreach_status"] | null,"session_id"?: string | null,"updated_at"?: string,"user_id"?: string | null
                   }
                   Update: {
-                    "body"?: string | null,"created_at"?: string,"created_by"?: string | null,"data"?: Json | null,"id"?: string,"kind"?: Database["public"]['Enums']["lead_event_kind"],"lead_id"?: string,"updated_at"?: string,"user_id"?: string | null
+                    "body"?: string | null,"channel"?: string | null,"created_at"?: string,"created_by"?: string | null,"data"?: Json | null,"id"?: string,"kind"?: Database["public"]['Enums']["lead_event_kind"],"lead_id"?: string,"occurred_at"?: string | null,"outcome"?: Database["public"]['Enums']["lead_outreach_status"] | null,"session_id"?: string | null,"updated_at"?: string,"user_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -958,6 +958,12 @@ isOneToOne: false
       columns: ["lead_id"]
 isOneToOne: false
       referencedRelation: "leads"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lead_events_session_fk"
+      columns: ["session_id"]
+isOneToOne: false
+      referencedRelation: "outreach_sessions"
       referencedColumns: ["id"]
     }
                   ]
@@ -997,14 +1003,14 @@ isOneToOne: false
                   ]
                 },"leads": {
                   Row: {
-                    "brevo_contact_id": number | null,"brevo_list": string | null,"brevo_synced_at": string | null,"business_type": string | null,"city": string | null,"company": string,"contact_name": string | null,"country": string | null,"created_at": string,"created_by": string | null,"disqualified": boolean,"disqualify_reason": string | null,"email": string | null,"email_opt_out": boolean,"heard_about": string | null,"id": string,"import_batch_id": string | null,"language": string,"last_touch_at": string | null,"linkedin_url": string | null,"lost_reason": string | null,"market": Database["public"]['Enums']["market"] | null,"next_action": string | null,"next_action_date": string | null,"owner_user_id": string | null,"phone_e164": string | null,"score": number,"sells_iphones": boolean | null,"sells_refurbished": boolean | null,"source": string,"stage": Database["public"]['Enums']["lead_stage"],"stage_changed_at": string,"tier": Database["public"]['Enums']["lead_tier"] | null,"title": string | null,"updated_at": string,"volume_range": string | null,"volume_units_month": number | null,"website": string | null,"whatsapp_opt_in": boolean
+                    "brevo_contact_id": number | null,"brevo_list": string | null,"brevo_synced_at": string | null,"business_type": string | null,"city": string | null,"company": string,"contact_name": string | null,"country": string | null,"created_at": string,"created_by": string | null,"disqualified": boolean,"disqualify_reason": string | null,"email": string | null,"email_opt_out": boolean,"heard_about": string | null,"id": string,"import_batch_id": string | null,"language": string,"last_contact_at": string | null,"last_touch_at": string | null,"linkedin_url": string | null,"lost_reason": string | null,"market": Database["public"]['Enums']["market"] | null,"next_action": string | null,"next_action_date": string | null,"outreach_status": Database["public"]['Enums']["lead_outreach_status"] | null,"outreach_status_at": string | null,"owner_user_id": string | null,"phone_e164": string | null,"score": number,"sells_iphones": boolean | null,"sells_refurbished": boolean | null,"source": string,"source_lists": string | null,"stage": Database["public"]['Enums']["lead_stage"],"stage_changed_at": string,"tier": Database["public"]['Enums']["lead_tier"] | null,"title": string | null,"updated_at": string,"volume_range": string | null,"volume_units_month": number | null,"website": string | null,"whatsapp_opt_in": boolean,"whatsapp_status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "brevo_contact_id"?: number | null,"brevo_list"?: string | null,"brevo_synced_at"?: string | null,"business_type"?: string | null,"city"?: string | null,"company": string,"contact_name"?: string | null,"country"?: string | null,"created_at"?: string,"created_by"?: string | null,"disqualified"?: boolean,"disqualify_reason"?: string | null,"email"?: string | null,"email_opt_out"?: boolean,"heard_about"?: string | null,"id"?: string,"import_batch_id"?: string | null,"language"?: string,"last_touch_at"?: string | null,"linkedin_url"?: string | null,"lost_reason"?: string | null,"market"?: Database["public"]['Enums']["market"] | null,"next_action"?: string | null,"next_action_date"?: string | null,"owner_user_id"?: string | null,"phone_e164"?: string | null,"score"?: number,"sells_iphones"?: boolean | null,"sells_refurbished"?: boolean | null,"source"?: string,"stage"?: Database["public"]['Enums']["lead_stage"],"stage_changed_at"?: string,"tier"?: Database["public"]['Enums']["lead_tier"] | null,"title"?: string | null,"updated_at"?: string,"volume_range"?: string | null,"volume_units_month"?: number | null,"website"?: string | null,"whatsapp_opt_in"?: boolean
+                    "brevo_contact_id"?: number | null,"brevo_list"?: string | null,"brevo_synced_at"?: string | null,"business_type"?: string | null,"city"?: string | null,"company": string,"contact_name"?: string | null,"country"?: string | null,"created_at"?: string,"created_by"?: string | null,"disqualified"?: boolean,"disqualify_reason"?: string | null,"email"?: string | null,"email_opt_out"?: boolean,"heard_about"?: string | null,"id"?: string,"import_batch_id"?: string | null,"language"?: string,"last_contact_at"?: string | null,"last_touch_at"?: string | null,"linkedin_url"?: string | null,"lost_reason"?: string | null,"market"?: Database["public"]['Enums']["market"] | null,"next_action"?: string | null,"next_action_date"?: string | null,"outreach_status"?: Database["public"]['Enums']["lead_outreach_status"] | null,"outreach_status_at"?: string | null,"owner_user_id"?: string | null,"phone_e164"?: string | null,"score"?: number,"sells_iphones"?: boolean | null,"sells_refurbished"?: boolean | null,"source"?: string,"source_lists"?: string | null,"stage"?: Database["public"]['Enums']["lead_stage"],"stage_changed_at"?: string,"tier"?: Database["public"]['Enums']["lead_tier"] | null,"title"?: string | null,"updated_at"?: string,"volume_range"?: string | null,"volume_units_month"?: number | null,"website"?: string | null,"whatsapp_opt_in"?: boolean,"whatsapp_status"?: string
                   }
                   Update: {
-                    "brevo_contact_id"?: number | null,"brevo_list"?: string | null,"brevo_synced_at"?: string | null,"business_type"?: string | null,"city"?: string | null,"company"?: string,"contact_name"?: string | null,"country"?: string | null,"created_at"?: string,"created_by"?: string | null,"disqualified"?: boolean,"disqualify_reason"?: string | null,"email"?: string | null,"email_opt_out"?: boolean,"heard_about"?: string | null,"id"?: string,"import_batch_id"?: string | null,"language"?: string,"last_touch_at"?: string | null,"linkedin_url"?: string | null,"lost_reason"?: string | null,"market"?: Database["public"]['Enums']["market"] | null,"next_action"?: string | null,"next_action_date"?: string | null,"owner_user_id"?: string | null,"phone_e164"?: string | null,"score"?: number,"sells_iphones"?: boolean | null,"sells_refurbished"?: boolean | null,"source"?: string,"stage"?: Database["public"]['Enums']["lead_stage"],"stage_changed_at"?: string,"tier"?: Database["public"]['Enums']["lead_tier"] | null,"title"?: string | null,"updated_at"?: string,"volume_range"?: string | null,"volume_units_month"?: number | null,"website"?: string | null,"whatsapp_opt_in"?: boolean
+                    "brevo_contact_id"?: number | null,"brevo_list"?: string | null,"brevo_synced_at"?: string | null,"business_type"?: string | null,"city"?: string | null,"company"?: string,"contact_name"?: string | null,"country"?: string | null,"created_at"?: string,"created_by"?: string | null,"disqualified"?: boolean,"disqualify_reason"?: string | null,"email"?: string | null,"email_opt_out"?: boolean,"heard_about"?: string | null,"id"?: string,"import_batch_id"?: string | null,"language"?: string,"last_contact_at"?: string | null,"last_touch_at"?: string | null,"linkedin_url"?: string | null,"lost_reason"?: string | null,"market"?: Database["public"]['Enums']["market"] | null,"next_action"?: string | null,"next_action_date"?: string | null,"outreach_status"?: Database["public"]['Enums']["lead_outreach_status"] | null,"outreach_status_at"?: string | null,"owner_user_id"?: string | null,"phone_e164"?: string | null,"score"?: number,"sells_iphones"?: boolean | null,"sells_refurbished"?: boolean | null,"source"?: string,"source_lists"?: string | null,"stage"?: Database["public"]['Enums']["lead_stage"],"stage_changed_at"?: string,"tier"?: Database["public"]['Enums']["lead_tier"] | null,"title"?: string | null,"updated_at"?: string,"volume_range"?: string | null,"volume_units_month"?: number | null,"website"?: string | null,"whatsapp_opt_in"?: boolean,"whatsapp_status"?: string
                   }
                   Relationships: [
                     {
@@ -1315,6 +1321,58 @@ isOneToOne: true
 isOneToOne: true
       referencedRelation: "portal_orders"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"outreach_session_leads": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"done_at": string | null,"event_id": string | null,"id": string,"is_hot": boolean,"lead_id": string,"note": string | null,"position": number,"prev_lost_reason": string | null,"prev_stage": Database["public"]['Enums']["lead_stage"] | null,"prev_status": Database["public"]['Enums']["lead_outreach_status"] | null,"prev_whatsapp_status": string | null,"result": string,"session_id": string,"status_set": Database["public"]['Enums']["lead_outreach_status"] | null,"updated_at": string,"outreach_undo_item": undefined | null
+                  }
+                  ComputedFields: "outreach_undo_item"
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"done_at"?: string | null,"event_id"?: string | null,"id"?: string,"is_hot"?: boolean,"lead_id": string,"note"?: string | null,"position": number,"prev_lost_reason"?: string | null,"prev_stage"?: Database["public"]['Enums']["lead_stage"] | null,"prev_status"?: Database["public"]['Enums']["lead_outreach_status"] | null,"prev_whatsapp_status"?: string | null,"result"?: string,"session_id": string,"status_set"?: Database["public"]['Enums']["lead_outreach_status"] | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"done_at"?: string | null,"event_id"?: string | null,"id"?: string,"is_hot"?: boolean,"lead_id"?: string,"note"?: string | null,"position"?: number,"prev_lost_reason"?: string | null,"prev_stage"?: Database["public"]['Enums']["lead_stage"] | null,"prev_status"?: Database["public"]['Enums']["lead_outreach_status"] | null,"prev_whatsapp_status"?: string | null,"result"?: string,"session_id"?: string,"status_set"?: Database["public"]['Enums']["lead_outreach_status"] | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "outreach_session_leads_event_id_fkey"
+      columns: ["event_id"]
+isOneToOne: false
+      referencedRelation: "lead_events"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "outreach_session_leads_lead_id_fkey"
+      columns: ["lead_id"]
+isOneToOne: false
+      referencedRelation: "leads"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "outreach_session_leads_session_id_fkey"
+      columns: ["session_id"]
+isOneToOne: false
+      referencedRelation: "outreach_sessions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"outreach_sessions": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"finished_at": string | null,"id": string,"include_hot": boolean,"message": string | null,"paused_at": string | null,"paused_seconds": number,"region": string,"requested_size": number,"started_at": string,"status": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"finished_at"?: string | null,"id"?: string,"include_hot"?: boolean,"message"?: string | null,"paused_at"?: string | null,"paused_seconds"?: number,"region": string,"requested_size": number,"started_at"?: string,"status"?: string,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"finished_at"?: string | null,"id"?: string,"include_hot"?: boolean,"message"?: string | null,"paused_at"?: string | null,"paused_seconds"?: number,"region"?: string,"requested_size"?: number,"started_at"?: string,"status"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "outreach_sessions_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["user_id"]
     }
                   ]
                 },"payments": {
@@ -1968,6 +2026,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"outreach_session_stats": {
+                  Row: {
+                    "calls": number | null,"done": number | null,"hot": number | null,"no_whatsapp": number | null,"not_interested": number | null,"positive": number | null,"sent": number | null,"session_id": string,"skipped": number | null,"total": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "outreach_session_leads_session_id_fkey"
+      columns: ["session_id"]
+isOneToOne: false
+      referencedRelation: "outreach_sessions"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"portal_account": {
                   Row: {
                     "code": string,"country": string | null,"currency": Database["public"]['Enums']["currency_code"],"id": string,"intermediary_name": string | null,"language": string,"legal_name": string | null,"market": Database["public"]['Enums']["market"] | null,"name": string,"payment_method": Database["public"]['Enums']["payment_method"]
@@ -2282,10 +2354,16 @@ isOneToOne: false
               "current": number,"reached": number,"stage": Database["public"]['Enums']["lead_stage"]
             }[]
                            },
+"lead_is_hot":
+{ Args: { "p_stage": Database["public"]['Enums']["lead_stage"],"p_status": Database["public"]['Enums']["lead_outreach_status"] }; Returns: boolean
+                           },
 "lead_price_list":
 { Args: { "p_brand": Database["public"]['Enums']["product_brand"] }; Returns: {
               "base_version": number,"model": string,"note": string,"prev_price_usd": number,"prev_version": number,"price_usd": number,"sort_order": number,"storage_gb": number,"valid_from": string
             }[]
+                           },
+"lead_region":
+{ Args: { "p_country": string,"p_market": Database["public"]['Enums']["market"],"p_phone": string }; Returns: string
                            },
 "notify_upsert":
 { Args: { "p_body": string,"p_kind": string,"p_link": string,"p_title": string,"p_user": string }; Returns: undefined
@@ -2306,6 +2384,66 @@ isOneToOne: false
                            },
 "order_recalc":
 { Args: { "p_order": string }; Returns: undefined
+                           },
+"outreach_candidates":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "created_at": string,"is_hot": boolean,"last_contact_at": string,"lead_id": string,"region": string
+            }[]
+                           },
+"outreach_finish":
+{ Args: { "p_session": string }; Returns: undefined
+                           },
+"outreach_hours":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
+"outreach_overview":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "cold_ready": number,"hot_due": number,"never_contacted": number,"oldest_contact": string,"region": string,"waiting": number
+            }[]
+                           },
+"outreach_pause":
+{ Args: { "p_paused": boolean,"p_session": string }; Returns: undefined
+                           },
+"outreach_record":
+{ Args: { "p_item": string,"p_note"?: string,"p_result": string,"p_status"?: Database["public"]['Enums']["lead_outreach_status"] }; Returns: undefined
+                           },
+"outreach_session_data":
+{ Args: { "p_session": string }; Returns: Json
+                           },
+"outreach_session_guard":
+{ Args: { "p_must_be_active": boolean,"p_session": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"finished_at": string | null,
+"id": string,
+"include_hot": boolean,
+"message": string | null,
+"paused_at": string | null,
+"paused_seconds": number,
+"region": string,
+"requested_size": number,
+"started_at": string,
+"status": string,
+"updated_at": string,
+"user_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "outreach_sessions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"outreach_set_message":
+{ Args: { "p_message": string,"p_session": string }; Returns: undefined
+                           },
+"outreach_start":
+{ Args: { "p_include_hot"?: boolean,"p_message": string,"p_region": string,"p_size": number }; Returns: string
+                           },
+"outreach_undo":
+{ Args: { "p_item": string }; Returns: undefined
+                           },
+"outreach_undo_item":
+{ Args: { "p_item": Omit<Database["public"]['Tables']["outreach_session_leads"]['Row'], Database["public"]['Tables']["outreach_session_leads"]['ComputedFields']> }; Returns: undefined
                            },
 "portal_account_id":
 { Args: Record<PropertyKey, never>; Returns: string
@@ -2403,7 +2541,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "account_role": "owner"|"specialist","account_status": "onboarding"|"active"|"paused"|"closed","address_kind": "client"|"forwarder"|"clearance"|"other","app_role": "admin"|"bd"|"account_specialist","billing_entity": "ever_state"|"streamline_fze","credit_applied_to": "next_invoice"|"order_balance"|"refund","credit_note_status": "draft"|"approved"|"issued"|"applied"|"cancelled","currency_code": "USD"|"EUR","delivery_setup": "client_label"|"our_booking","file_kind": "INV-HK"|"INV-EU"|"PP-DEP"|"PP-BAL"|"IMEI"|"LABEL"|"TRK-HK"|"TRK-EU"|"POD"|"CN"|"OTHER"|"FORM"|"PRUEBAS"|"VERIF"|"TRK"|"PL","imei_check": "ours"|"not_found","invoice_status": "draft"|"approved"|"sent"|"void","lead_event_kind": "created"|"stage_change"|"owner_change"|"note"|"contact"|"form"|"import"|"email"|"whatsapp"|"brevo","lead_stage": "New"|"Contacted"|"Replied"|"Qualified"|"Meeting"|"Sample/Proposal"|"Won"|"Lost","lead_tier": "A"|"B"|"C","market": "EU"|"LATAM"|"US"|"ROW","order_status": "quoted"|"invoiced"|"deposit_paid"|"in_preparation"|"ready_to_ship"|"balance_paid"|"shipped"|"delivered"|"closed","payment_method": "wire"|"usdt"|"mixed","payment_status": "awaiting_confirmation"|"confirmed","payment_type": "deposit"|"balance"|"other","price_list_status": "draft"|"approved"|"superseded","product_brand": "iphone"|"samsung","rma_batch_status": "open"|"shipped"|"received","rma_channel": "portal"|"internal"|"import","rma_resolution": "pending"|"return_hk"|"repair_credit"|"credit_note"|"replacement"|"not_covered","rma_source": "testing"|"end_customer","rma_status": "requested"|"form_received"|"verified"|"approved"|"awaiting_return"|"credit_agreed"|"in_batch"|"received_hk"|"closed","rma_unit_status": "reported"|"verified"|"awaiting_shipment"|"shipped_to_hk"|"received_hk"|"returned_to_client"|"credited"|"rejected"|"closed","units_location": "with_client"|"at_intermediary"|"at_end_customer","wa_broadcast_status": "draft"|"pending_approval"|"approved"|"sending"|"done"|"cancelled"|"paused","wa_conversation_status": "open"|"pending"|"resolved","wa_cost_category": "service"|"utility"|"marketing"|"authentication"|"none","wa_direction": "inbound"|"outbound","wa_message_status": "received"|"queued"|"sent"|"delivered"|"read"|"failed","wa_recipient_status": "queued"|"sent"|"delivered"|"read"|"failed"|"skipped"
+            "account_role": "owner"|"specialist","account_status": "onboarding"|"active"|"paused"|"closed","address_kind": "client"|"forwarder"|"clearance"|"other","app_role": "admin"|"bd"|"account_specialist","billing_entity": "ever_state"|"streamline_fze","credit_applied_to": "next_invoice"|"order_balance"|"refund","credit_note_status": "draft"|"approved"|"issued"|"applied"|"cancelled","currency_code": "USD"|"EUR","delivery_setup": "client_label"|"our_booking","file_kind": "INV-HK"|"INV-EU"|"PP-DEP"|"PP-BAL"|"IMEI"|"LABEL"|"TRK-HK"|"TRK-EU"|"POD"|"CN"|"OTHER"|"FORM"|"PRUEBAS"|"VERIF"|"TRK"|"PL","imei_check": "ours"|"not_found","invoice_status": "draft"|"approved"|"sent"|"void","lead_event_kind": "created"|"stage_change"|"owner_change"|"note"|"contact"|"form"|"import"|"email"|"whatsapp"|"brevo","lead_outreach_status": "no_response"|"follow_up"|"interested"|"qualified"|"not_qualified"|"sample_order"|"converted"|"not_interested","lead_stage": "New"|"Contacted"|"Replied"|"Qualified"|"Meeting"|"Sample/Proposal"|"Won"|"Lost","lead_tier": "A"|"B"|"C","market": "EU"|"LATAM"|"US"|"ROW","order_status": "quoted"|"invoiced"|"deposit_paid"|"in_preparation"|"ready_to_ship"|"balance_paid"|"shipped"|"delivered"|"closed","payment_method": "wire"|"usdt"|"mixed","payment_status": "awaiting_confirmation"|"confirmed","payment_type": "deposit"|"balance"|"other","price_list_status": "draft"|"approved"|"superseded","product_brand": "iphone"|"samsung","rma_batch_status": "open"|"shipped"|"received","rma_channel": "portal"|"internal"|"import","rma_resolution": "pending"|"return_hk"|"repair_credit"|"credit_note"|"replacement"|"not_covered","rma_source": "testing"|"end_customer","rma_status": "requested"|"form_received"|"verified"|"approved"|"awaiting_return"|"credit_agreed"|"in_batch"|"received_hk"|"closed","rma_unit_status": "reported"|"verified"|"awaiting_shipment"|"shipped_to_hk"|"received_hk"|"returned_to_client"|"credited"|"rejected"|"closed","units_location": "with_client"|"at_intermediary"|"at_end_customer","wa_broadcast_status": "draft"|"pending_approval"|"approved"|"sending"|"done"|"cancelled"|"paused","wa_conversation_status": "open"|"pending"|"resolved","wa_cost_category": "service"|"utility"|"marketing"|"authentication"|"none","wa_direction": "inbound"|"outbound","wa_message_status": "received"|"queued"|"sent"|"delivered"|"read"|"failed","wa_recipient_status": "queued"|"sent"|"delivered"|"read"|"failed"|"skipped"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -2523,7 +2661,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "account_role": ["owner", "specialist"],"account_status": ["onboarding", "active", "paused", "closed"],"address_kind": ["client", "forwarder", "clearance", "other"],"app_role": ["admin", "bd", "account_specialist"],"billing_entity": ["ever_state", "streamline_fze"],"credit_applied_to": ["next_invoice", "order_balance", "refund"],"credit_note_status": ["draft", "approved", "issued", "applied", "cancelled"],"currency_code": ["USD", "EUR"],"delivery_setup": ["client_label", "our_booking"],"file_kind": ["INV-HK", "INV-EU", "PP-DEP", "PP-BAL", "IMEI", "LABEL", "TRK-HK", "TRK-EU", "POD", "CN", "OTHER", "FORM", "PRUEBAS", "VERIF", "TRK", "PL"],"imei_check": ["ours", "not_found"],"invoice_status": ["draft", "approved", "sent", "void"],"lead_event_kind": ["created", "stage_change", "owner_change", "note", "contact", "form", "import", "email", "whatsapp", "brevo"],"lead_stage": ["New", "Contacted", "Replied", "Qualified", "Meeting", "Sample/Proposal", "Won", "Lost"],"lead_tier": ["A", "B", "C"],"market": ["EU", "LATAM", "US", "ROW"],"order_status": ["quoted", "invoiced", "deposit_paid", "in_preparation", "ready_to_ship", "balance_paid", "shipped", "delivered", "closed"],"payment_method": ["wire", "usdt", "mixed"],"payment_status": ["awaiting_confirmation", "confirmed"],"payment_type": ["deposit", "balance", "other"],"price_list_status": ["draft", "approved", "superseded"],"product_brand": ["iphone", "samsung"],"rma_batch_status": ["open", "shipped", "received"],"rma_channel": ["portal", "internal", "import"],"rma_resolution": ["pending", "return_hk", "repair_credit", "credit_note", "replacement", "not_covered"],"rma_source": ["testing", "end_customer"],"rma_status": ["requested", "form_received", "verified", "approved", "awaiting_return", "credit_agreed", "in_batch", "received_hk", "closed"],"rma_unit_status": ["reported", "verified", "awaiting_shipment", "shipped_to_hk", "received_hk", "returned_to_client", "credited", "rejected", "closed"],"units_location": ["with_client", "at_intermediary", "at_end_customer"],"wa_broadcast_status": ["draft", "pending_approval", "approved", "sending", "done", "cancelled", "paused"],"wa_conversation_status": ["open", "pending", "resolved"],"wa_cost_category": ["service", "utility", "marketing", "authentication", "none"],"wa_direction": ["inbound", "outbound"],"wa_message_status": ["received", "queued", "sent", "delivered", "read", "failed"],"wa_recipient_status": ["queued", "sent", "delivered", "read", "failed", "skipped"]
+            "account_role": ["owner", "specialist"],"account_status": ["onboarding", "active", "paused", "closed"],"address_kind": ["client", "forwarder", "clearance", "other"],"app_role": ["admin", "bd", "account_specialist"],"billing_entity": ["ever_state", "streamline_fze"],"credit_applied_to": ["next_invoice", "order_balance", "refund"],"credit_note_status": ["draft", "approved", "issued", "applied", "cancelled"],"currency_code": ["USD", "EUR"],"delivery_setup": ["client_label", "our_booking"],"file_kind": ["INV-HK", "INV-EU", "PP-DEP", "PP-BAL", "IMEI", "LABEL", "TRK-HK", "TRK-EU", "POD", "CN", "OTHER", "FORM", "PRUEBAS", "VERIF", "TRK", "PL"],"imei_check": ["ours", "not_found"],"invoice_status": ["draft", "approved", "sent", "void"],"lead_event_kind": ["created", "stage_change", "owner_change", "note", "contact", "form", "import", "email", "whatsapp", "brevo"],"lead_outreach_status": ["no_response", "follow_up", "interested", "qualified", "not_qualified", "sample_order", "converted", "not_interested"],"lead_stage": ["New", "Contacted", "Replied", "Qualified", "Meeting", "Sample/Proposal", "Won", "Lost"],"lead_tier": ["A", "B", "C"],"market": ["EU", "LATAM", "US", "ROW"],"order_status": ["quoted", "invoiced", "deposit_paid", "in_preparation", "ready_to_ship", "balance_paid", "shipped", "delivered", "closed"],"payment_method": ["wire", "usdt", "mixed"],"payment_status": ["awaiting_confirmation", "confirmed"],"payment_type": ["deposit", "balance", "other"],"price_list_status": ["draft", "approved", "superseded"],"product_brand": ["iphone", "samsung"],"rma_batch_status": ["open", "shipped", "received"],"rma_channel": ["portal", "internal", "import"],"rma_resolution": ["pending", "return_hk", "repair_credit", "credit_note", "replacement", "not_covered"],"rma_source": ["testing", "end_customer"],"rma_status": ["requested", "form_received", "verified", "approved", "awaiting_return", "credit_agreed", "in_batch", "received_hk", "closed"],"rma_unit_status": ["reported", "verified", "awaiting_shipment", "shipped_to_hk", "received_hk", "returned_to_client", "credited", "rejected", "closed"],"units_location": ["with_client", "at_intermediary", "at_end_customer"],"wa_broadcast_status": ["draft", "pending_approval", "approved", "sending", "done", "cancelled", "paused"],"wa_conversation_status": ["open", "pending", "resolved"],"wa_cost_category": ["service", "utility", "marketing", "authentication", "none"],"wa_direction": ["inbound", "outbound"],"wa_message_status": ["received", "queued", "sent", "delivered", "read", "failed"],"wa_recipient_status": ["queued", "sent", "delivered", "read", "failed", "skipped"]
           }
         }
 } as const

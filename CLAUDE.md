@@ -57,7 +57,7 @@ plain words, one step at a time, and say exactly what to click or paste.
 | Sales KPIs + sales mix (Oct 27 2026) | Orders made/paid/pending, to collect, processing time, cash cycle, average order (also per account); /sales/mix |
 | 6 Price lists — Part A | Built (Nov 2 2026): base list (upload/edit, versions), engine per account (SOP ch. 5), draft → approve, 4 outputs, account tab, portal prices, order prices from the list; adjustable prices per row with colours + margin/markup, client price rules in fixed US$ (Nov 3); Samsung lists next to iPhone (Nov 4). Part B (weekly promotions, Haslet rotation) not started |
 | 5 Dashboard, reports, queues | Built (Nov 3 2026): dashboard per role (§8 widgets + alerts), daily report (SOP P9, copy + 18:00 HK email), client updates (Thursday 3-line drafts EN/ES + RMA ask Tue/Wed), escalations "For the SD" (P8). Sales mix was pulled forward (Oct 27); promotion recommender waits for Phase 6B |
-| Leads → Outreach (Dec 10 2026) | Built: work queues for one-by-one WhatsApp broadcasts / calls from the team's own WhatsApp (wa.me), lead status, contact history per lead, timed sessions, import of broadcast lists with their history |
+| Leads → Outreach (Dec 10 2026) | Built: work queues for one-by-one WhatsApp broadcasts / calls from the team's own WhatsApp (wa.me), lead status, contact history per lead, timed sessions, import of broadcast lists with their history; work screen v2 Dec 14 (Save stays on the lead, Previous / Next player, edit a saved record, Interested panel) |
 | 7 | Not started (go-live pack pulled forward) |
 
 ## Folder layout
@@ -229,7 +229,7 @@ fixtures/                  (from Phase 3) real templates and sample files given 
 | `node tests/e2e/invoices.cjs` | Invoices browser test (after db:reset): issuer settings, draft, approve, sent files, reopen, roles |
 | `node tests/e2e/dashboard.cjs` | Phase 5 browser test (after db:reset): dashboard per role, daily report + reminders, Thursday/RMA ask queues, escalations |
 | `node tests/e2e/feedback.cjs` | Atreyi's feedback (after db:reset): value date, files rename/replace/archive, corrections, intermediary collections, historical bases, client code |
-| `node tests/e2e/outreach.cjs` | Leads → Outreach (after db:reset; makes its own 40 demo leads): queue, keyboard work screen, summary, 72-hour rule, undo, two users, lead page, hidden Not interested list, import with history, roles |
+| `node tests/e2e/outreach.cjs` | Leads → Outreach (after db:reset; makes its own 40 demo leads; needs `npm i --no-save playwright`): queue, work screen v2 (Save stays, Enter in the note, Previous / Next, edit keeps the contact time, Interested panel, unsaved changes ask), summary, 72-hour rule, undo, two users, lead page, hidden Not interested list, import with history, roles |
 | `node tests/e2e/whatsapp.cjs` | Phase 2 browser test (after db:reset, with `npx supabase functions serve --env-file supabase/functions/.env`) |
 
 Docker in Claude's cloud workspace: start it with `dockerd > /tmp/dockerd.log 2>&1 &` before `db:start`.
@@ -339,12 +339,24 @@ gabriel.demo@ (admin), yessica.demo@ (bd), arslan.demo@ (bd, no accounts), atrey
   hot, result pending / sent / call / skipped / no_whatsapp, status set, note, what the lead was before → Undo). Written ONLY by
   rpc (`outreach_record`, `outreach_undo`, `outreach_pause`, `outreach_finish`, `outreach_set_message`); read: own sessions,
   admin all. `outreach_session_data` = the whole work screen in one call; view `outreach_session_stats` for the history table.
-- Work screen (`components/leads/outreach-workspace.tsx`, optimistic, built for speed): ONE big button that never moves —
-  "Open WhatsApp" then "Sent → open next" (Enter does both), so the loop is one press per lead; the message is written in the
-  chat by the link AND copied (too long for a link → chat opens empty, paste); a HOT lead opens without the broadcast text.
-  Keys: Enter, C call, S skip, X not on WhatsApp, M copy, 1–8 status, N note, U undo, P pause, W reopen. Preferences in the
-  browser (`hkr-outreach-prefs`): open with the WhatsApp app (`whatsapp://send`, no browser tab — default) or a wa.me tab, open
-  the next chat by itself, prefill. A double press within 450 ms is ignored.
+- Work screen v2 (Gabriel's feedback, Dec 14 2026 — replaces the "one Enter does everything" loop; `components/leads/
+  outreach-workspace.tsx`, optimistic). Three separate, visible steps: what was done → **Save** → **Next**.
+  - "Open WhatsApp" (green, key W) opens the chat (message written by the link AND copied; too long → chat opens empty, paste;
+    a HOT lead opens without the broadcast text) and marks "WhatsApp message sent". Enter NEVER opens WhatsApp.
+  - "What did you do?": WhatsApp message sent · Call made (C) · No contact (S; the result `skipped`: keeps a status / note
+    without a contact) · Not on WhatsApp (X). Then "Lead status" (1–8, 0 = leave) and the note (N).
+  - **Save** (Enter, also inside the note box) keeps the record and STAYS on the lead: "Saved 12:45 SV — Call made ·
+    Interested · “note”". Nothing marked = nothing saved. "After Save, go to the next lead by itself" is a checkbox, off by default.
+  - Player bar: Previous · "Lead 3 of 100" · Next with the company and how each was left (keys ← →; the Queue list jumps too).
+    Leaving with unsaved changes asks: Save and go / Discard changes / Stay here.
+  - Edit: any saved lead opens with what was saved; change it and Save again. `outreach_record` takes the earlier record back
+    first and a contact that stays a contact KEEPS its time (migration 20261214010000: editing in a session paused for days
+    must not move the lead's last contact / its 72-hour rest); "Undo this record" (U) puts the lead back to not worked.
+  - Right column: "Interested in this session (N)" (leads saved here whose status is Interested: company, note, time; click =
+    go to it), Queue, Message + preferences (`hkr-outreach-prefs`: open with the app `whatsapp://send` — default — or a wa.me
+    tab, prefill, advance after Save).
+  - Pure rules in `src/lib/leads/outreach.ts` (draftOf, sameDraft, resultToSave, applySave, applyUndo, statusOfStage; unit-tested);
+    `outreach_session_data` also returns `event_id` and `prev_status` per lead so an edit shows as the database keeps it.
 - Summary (finished session): leads worked, time worked (pauses not counted), per lead, messages, calls, how the leads were
   left, contacted by region, every lead. Outreach page: start form with a live count, "Where each region stands", sessions table.
 - Import (Leads → Import): three more columns — "On WhatsApp?" (Sí / Sí (Business) / No → `leads.whatsapp_status`), "Lists it

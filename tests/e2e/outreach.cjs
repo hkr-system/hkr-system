@@ -1,6 +1,9 @@
-// Leads → Outreach (Dec 10 2026, after `npm run db:reset`): start a block, work it with the keyboard (open chat, sent → next,
-// status, note, call, skip, not on WhatsApp), finish with the timed summary; the 72-hour rule keeps contacted leads out of the
-// next queue; undo; the lead page logs contacts; "Not interested" is a hidden list; the import brings the broadcast history; roles.
+// Leads → Outreach (Dec 10 2026, after `npm run db:reset`): start a block, work it with the keyboard, finish with the timed
+// summary; the 72-hour rule keeps contacted leads out of the next queue; undo; the lead page logs contacts; "Not interested" is a
+// hidden list; the import brings the broadcast history; roles.
+// Work screen v2 (Dec 14 2026): W opens the chat, mark what was done (message / call / no contact / not on WhatsApp), status,
+// note, Enter = Save (also inside the note; it never opens WhatsApp and never moves on), ← → previous / next lead with their
+// previews, a saved record is opened and edited again (the contact keeps its time), the Interested panel, unsaved changes ask.
 const { chromium } = require('playwright');
 const { createClient } = require('@supabase/supabase-js');
 const fs = require('fs');
@@ -65,7 +68,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   await ctx.addInitScript(() => {
     window.__opened = [];
     window.open = (url) => { window.__opened.push(String(url)); return null; };
-    try { localStorage.setItem('hkr-outreach-prefs', JSON.stringify({ mode: 'web', autoNext: true, prefill: true })); } catch {}
+    try { localStorage.setItem('hkr-outreach-prefs', JSON.stringify({ mode: 'web', prefill: true })); } catch {}
   });
   const p = await ctx.newPage();
   await login(p, 'gabriel.demo@hk-refurbished-stock.com');
@@ -95,50 +98,113 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const today = await admin.from('leads').select('id').eq('email', 'demo-outreach-08@example.com').single();
   check(!items.some((i) => i.lead_id === today.data.id), 'queue: the hot lead contacted today is not in it');
 
-  // ---- work screen
-  check((await p.textContent('[data-testid=progress]')).replace(/\s/g, '') === '0/5', 'work: progress 0 / 5');
+  // ---- work screen: what was done → Save (stays and shows the record) → Next
+  const progress = async () => (await p.textContent('[data-testid=progress]')).replace(/\s/g, '');
+  const company = async () => (await p.textContent('[data-testid=lead-company]')).trim();
+  const chats = () => p.evaluate(() => window.__opened);
+  const pressed = (id) => p.getAttribute(`[data-testid=${id}]`, 'aria-pressed');
+  check((await progress()) === '0/5', 'work: progress 0 / 5');
   await p.screenshot({ path: `${DIR}/2-work.png`, fullPage: true });
   const phoneOf = (i) => queued.find((l) => l.id === items[i].lead_id).phone_e164.replace(/\D/g, '');
-  await p.keyboard.press('Enter'); // open the chat of lead 1 (hot)
+  const first = await company();
+  await p.keyboard.press('Enter'); // nothing marked yet
   await pause(300);
-  let opened = await p.evaluate(() => window.__opened);
-  check(opened.length === 1 && opened[0] === `https://wa.me/${phoneOf(0)}`, 'work: Enter opens the chat; a hot lead opens without the broadcast text');
+  let opened = await chats();
+  check(opened.length === 0 && (await progress()) === '0/5', 'work: Enter with nothing marked opens no chat and saves nothing');
+  await p.keyboard.press('w'); // open the chat of lead 1 (hot)
+  await pause(300);
+  opened = await chats();
+  check(opened.length === 1 && opened[0] === `https://wa.me/${phoneOf(0)}`, 'work: W opens the chat; a hot lead opens without the broadcast text');
   check((await p.evaluate(() => navigator.clipboard ? 'ok' : 'none')) === 'ok', 'work: clipboard available');
+  check((await pressed('action-sent')) === 'true' && (await p.locator('[data-testid=unsaved]').count()) === 1,
+    'work: opening the chat marks "WhatsApp message sent" and the screen says it is not saved yet');
   await pause(500);
-  await p.keyboard.press('Enter'); // sent → opens lead 2
-  await pause(600);
-  check((await p.textContent('[data-testid=progress]')).replace(/\s/g, '') === '1/5', 'work: Enter again = sent, progress 1 / 5');
-  opened = await p.evaluate(() => window.__opened);
-  const second = opened[1] || '';
-  check(opened.length === 2 && second.startsWith(`https://wa.me/${phoneOf(1)}`), 'work: the next chat opens by itself');
-  if (!items[1].is_hot) check(second.includes('?text=Hi!%20*HKR%20price%20list*'), 'work: a cold lead opens with the message written');
+  await p.keyboard.press('Enter'); // Save
+  await p.waitForSelector('[data-testid=saved-line]');
+  check((await progress()) === '1/5' && (await company()) === first, 'save: Enter saves, shows the record as saved and STAYS on the lead');
+  check((await chats()).length === 1, 'save: no chat opens by itself');
+  const nextPreview = await p.textContent('[data-testid=next-lead]');
+  await p.keyboard.press('ArrowRight');
+  await pause(250);
+  const second = await company();
+  check(second !== first && nextPreview.includes(second) && (await p.textContent('[data-testid=prev-lead]')).includes(first)
+    && (await p.textContent('[data-testid=position]')).replace(/\s+/g, ' ').trim() === '2 of 5',
+    'player: → goes to the next lead; the previous and the next lead are shown at its sides');
+  await p.keyboard.press('w');
+  await pause(300);
+  opened = await chats();
+  const secondUrl = opened[1] || '';
+  check(opened.length === 2 && secondUrl.startsWith(`https://wa.me/${phoneOf(1)}`), 'work: W opens the chat of lead 2');
+  if (!items[1].is_hot) check(secondUrl.includes('?text=Hi!%20*HKR%20price%20list*'), 'work: a cold lead opens with the message written');
   await p.keyboard.press('3'); // Interested
-  await pause(100);
-  await p.keyboard.press('Enter');
-  await pause(600);
+  await p.keyboard.press('n');
+  await p.keyboard.type('Wants the list today');
+  await p.keyboard.press('Enter'); // Enter INSIDE the note
+  await p.waitForSelector('[data-testid=saved-line]');
+  await pause(300);
+  check((await chats()).length === 2, 'note: Enter in the note saves it and does NOT open WhatsApp');
+  const line2 = await p.textContent('[data-testid=saved-line]');
+  check((await company()) === second && line2.includes('WhatsApp message sent') && line2.includes('Interested') && line2.includes('Wants the list today'),
+    'note: the lead stays on screen with its record — message sent · Interested · the note');
+  check((await p.textContent('[data-testid=interested-panel]')).includes(second) && (await p.textContent('[data-testid=interested-panel]')).includes('(1)'),
+    'Interested: the lead saved as Interested is listed on the same screen');
+  await p.screenshot({ path: `${DIR}/3-work-saved.png`, fullPage: true });
+  await p.keyboard.press('Escape'); // out of the note box
+  await p.click('[data-testid=next-lead]');
+  await pause(250);
+  await p.keyboard.press('c'); // a call, with a note
   await p.keyboard.press('n');
   await p.keyboard.type('Asked for 14 Pro prices');
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('[data-testid=saved-line]');
+  check((await p.textContent('[data-testid=saved-line]')).includes('Call made') && (await chats()).length === 2, 'call: "Call made" + note saved without opening WhatsApp');
   await p.keyboard.press('Escape');
-  await p.keyboard.press('c'); // call made, with the note
-  await pause(600);
-  await p.keyboard.press('s'); // skip
-  await pause(600);
-  await p.screenshot({ path: `${DIR}/3-work-last.png`, fullPage: true });
+  await p.keyboard.press('ArrowRight');
+  await pause(250);
+  await p.keyboard.press('s'); // no contact
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('[data-testid=saved-line]');
+  await p.keyboard.press('ArrowRight');
+  await pause(250);
   await p.keyboard.press('x'); // not on WhatsApp
+  await p.keyboard.press('Enter');
   await p.waitForSelector('[data-testid=all-done]');
-  check((await p.textContent('[data-testid=progress]')).replace(/\s/g, '') === '5/5', 'work: 5 / 5 done');
-  await pause(800);
+  check((await progress()) === '5/5' && (await p.isDisabled('[data-testid=next-lead]')), 'work: 5 / 5 saved; no next lead after the last one');
+  await pause(900);
+
+  // ---- edit a saved record without leaving the screen
+  const third = await admin.from('outreach_session_leads').select('id, event_id').eq('session_id', sessionId).eq('position', 3).single();
+  const { data: ev3 } = await admin.from('lead_events').select('occurred_at').eq('id', third.data.event_id).single();
+  await p.click('[data-testid=prev-lead]'); await pause(200);
+  await p.click('[data-testid=prev-lead]'); await pause(200);
+  const thirdName = await company();
+  check((await p.inputValue('[data-testid=lead-note]')) === 'Asked for 14 Pro prices' && (await pressed('action-call')) === 'true',
+    'edit: Previous opens the lead with what was saved (call + note)');
+  await p.fill('[data-testid=lead-note]', 'Asked for 14 Pro prices — call back Friday');
+  await p.keyboard.press('Escape');
+  check((await p.textContent('[data-testid=unsaved]')).includes('Changes not saved yet'), 'edit: the screen says the changes are not saved yet');
+  await p.click('[data-testid=next-lead]');
+  await p.waitForSelector('[data-testid=leave-bar]');
+  check((await company()) === thirdName, 'edit: leaving with changes not saved asks first (nothing is lost, nothing moves)');
+  await p.screenshot({ path: `${DIR}/3-work-last.png`, fullPage: true });
+  await p.click('[data-testid=leave-save]');
+  await pause(1000);
+  check((await company()) !== thirdName && (await progress()) === '5/5', 'edit: "Save and go" saves the change and moves on');
+  const { data: ev3b } = await admin.from('outreach_session_leads').select('event_id, lead_events(occurred_at, body)').eq('id', third.data.id).single();
+  check(ev3b.lead_events && ev3b.lead_events.occurred_at === ev3.occurred_at && ev3b.lead_events.body === 'Call made — Asked for 14 Pro prices — call back Friday',
+    'edit: the call keeps the time at which it happened, with the new note');
 
   const { data: after } = await admin.from('outreach_session_leads').select('position, result, status_set, note, lead_id').eq('session_id', sessionId).order('position');
   check(after.map((a) => a.result).join(',') === 'sent,sent,call,skipped,no_whatsapp', `saved results: ${after.map((a) => a.result).join(',')}`);
-  check(after[1].status_set === 'interested' && after[2].note === 'Asked for 14 Pro prices', 'saved: status of lead 2 and note of lead 3');
+  check(after[1].status_set === 'interested' && after[1].note === 'Wants the list today' && after[2].note === 'Asked for 14 Pro prices — call back Friday',
+    'saved: status and note of lead 2, edited note of lead 3');
   const { data: l2 } = await admin.from('leads').select('outreach_status, stage, last_contact_at').eq('id', after[1].lead_id).single();
   check(l2.outreach_status === 'interested' && l2.stage !== 'New' && l2.stage !== 'Contacted' && Date.now() - Date.parse(l2.last_contact_at) < 120000,
     `lead 2: Interested, stage ${l2.stage}, contacted now`);
   const { data: l5 } = await admin.from('leads').select('whatsapp_status').eq('id', after[4].lead_id).single();
   check(l5.whatsapp_status === 'no', 'lead 5: marked as not on WhatsApp');
   const { count: evs } = await admin.from('lead_events').select('id', { count: 'exact', head: true }).eq('session_id', sessionId).eq('kind', 'contact');
-  check(evs === 3, 'history: 3 contacts logged (2 messages + 1 call)');
+  check(evs === 3, 'history: 3 contacts logged (2 messages + 1 call) — the edit did not log the call twice');
 
   // ---- summary
   await p.click('[data-testid=all-done] button');
@@ -164,10 +230,10 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const contactedIds = after.filter((a) => a.result === 'sent' || a.result === 'call').map((a) => a.lead_id);
   check(!items2.some((i) => contactedIds.includes(i.lead_id)), 'next queue: nobody contacted in the first session comes out');
   check(!items2.some((i) => i.lead_id === after[4].lead_id), 'next queue: the number without WhatsApp is out');
-  await p.keyboard.press('Enter'); await pause(600); await p.keyboard.press('Enter'); await pause(800);
-  check((await p.textContent('[data-testid=progress]')).replace(/\s/g, '') === '1/4', 'second session: 1 / 4');
+  await p.keyboard.press('w'); await pause(400); await p.keyboard.press('Enter'); await pause(800);
+  check((await progress()) === '1/4', 'second session: 1 / 4');
   await p.keyboard.press('u'); await pause(900);
-  check((await p.textContent('[data-testid=progress]')).replace(/\s/g, '') === '0/4', 'undo: back to 0 / 4');
+  check((await progress()) === '0/4' && (await p.locator('[data-testid=saved-line]').count()) === 0, 'undo this record: back to 0 / 4, the lead is not worked again');
   const { data: undone } = await admin.from('outreach_session_leads').select('result, event_id').eq('id', items2[0].id).single();
   const { count: ev2 } = await admin.from('lead_events').select('id', { count: 'exact', head: true }).eq('session_id', s2);
   check(undone.result === 'pending' && ev2 === 0, 'undo: the contact was taken out of the history');
@@ -191,6 +257,13 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   await p2.goto(BASE + '/leads/outreach');
   check((await p2.locator('[data-testid=sessions-table] tbody tr').count()) === 1, 'a bd user sees only her own sessions');
   await ctx2.close();
+  // moving on after every Save is a choice, off unless ticked
+  check(!(await p.isChecked('[data-testid=auto-advance]')), 'Save does not move to the next lead unless asked');
+  const s2first = await company();
+  await p.check('[data-testid=auto-advance]');
+  await p.keyboard.press('s'); await p.keyboard.press('Enter'); await pause(800);
+  check((await company()) !== s2first && (await progress()) === '1/4', 'with "After Save, go to the next lead" ticked, Save moves on');
+  await p.uncheck('[data-testid=auto-advance]');
   await p.click('[data-testid=finish-session]');
   await p.waitForSelector('[data-testid=outreach-summary]');
 

@@ -187,6 +187,106 @@ export function clock(seconds: number): string {
 }
 
 // ---------------------------------------------------------------------------
+// Work screen (Gabriel, Dec 14 2026): what was done, how the lead is left and moving on are three separate steps.
+// A record is what "Save" keeps for one lead of the session; it can be opened again and saved again (an edit).
+// ---------------------------------------------------------------------------
+export type WorkAction = Exclude<OutreachResult, "pending">;
+export const WORK_ACTIONS: readonly { value: WorkAction; label: string; key?: string }[] = [
+  { value: "sent", label: "WhatsApp message sent" },
+  { value: "call", label: "Call made", key: "C" },
+  { value: "skipped", label: "No contact", key: "S" },
+  { value: "no_whatsapp", label: "Not on WhatsApp", key: "X" },
+];
+export function actionLabel(result: OutreachResult) {
+  return WORK_ACTIONS.find((a) => a.value === result)?.label ?? "Not worked yet";
+}
+
+export type WorkDraft = { action: WorkAction | null; status: OutreachStatus | null; note: string };
+export const EMPTY_DRAFT: WorkDraft = { action: null, status: null, note: "" };
+
+export type WorkEvent = {
+  id: string; kind: string; body: string | null; channel: string | null; outcome: OutreachStatus | null; at: string; by_name: string | null;
+};
+export type WorkRecord = {
+  result: OutreachResult; status_set: OutreachStatus | null; note: string | null; done_at: string | null;
+  event_id: string | null;           // the history entry this record wrote (a contact or a note)
+  status: OutreachStatus | null;     // the lead's status now
+  base_status: OutreachStatus | null; // the lead's status before this session's record
+  stage_status?: OutreachStatus | null; // what a contact without a status makes of a lead that has none (by its stage)
+  last_contact_at: string | null; contacts: number; events: WorkEvent[];
+};
+
+// Same rule as SQL `lead_events_contact`: a contact logged without a status, on a lead that has none, reads its stage.
+export function statusOfStage(stage: LeadStage | null | undefined): OutreachStatus | null {
+  if (stage === "New" || stage === "Contacted") return "no_response";
+  if (stage === "Replied") return "follow_up";
+  if (stage === "Qualified" || stage === "Meeting") return "qualified";
+  if (stage === "Sample/Proposal") return "sample_order";
+  return null;
+}
+
+// What the form shows for a lead: its saved record, or nothing yet.
+export function draftOf(l: Pick<WorkRecord, "result" | "status_set" | "note">): WorkDraft {
+  return { action: l.result === "pending" ? null : l.result, status: l.status_set, note: l.note ?? "" };
+}
+export function sameDraft(a: WorkDraft, b: WorkDraft) {
+  return a.action === b.action && a.status === b.status && a.note.trim() === b.note.trim();
+}
+// What "Save" records: a status or a note without an action = "No contact"; nothing at all = nothing to save.
+export function resultToSave(d: WorkDraft): WorkAction | null {
+  if (d.action) return d.action;
+  return d.status || d.note.trim() ? "skipped" : null;
+}
+
+const isContact = (r: OutreachResult) => r === "sent" || r === "call";
+const newestContact = (events: WorkEvent[]) =>
+  events.filter((e) => e.kind === "contact").reduce<string | null>((max, e) => (!max || e.at > max ? e.at : max), null);
+
+// The lead as it will read after the save — the same rule as SQL `outreach_record`: the earlier record of this session
+// is taken back first, and a contact that stays a contact keeps the time at which it really happened.
+export function applySave<T extends WorkRecord>(lead: T, draft: WorkDraft, at: string, localId: string): T {
+  const result = resultToSave(draft);
+  if (!result) return lead;
+  const text = draft.note.trim() || null;
+  const was = lead.events.find((e) => e.id === lead.event_id);
+  const rest = lead.events.filter((e) => e.id !== lead.event_id);
+  const wasContact = isContact(lead.result);
+  const contacted = isContact(result);
+  const when = contacted && wasContact && was ? was.at : at;
+  const event: WorkEvent | null = contacted
+    ? { id: localId, kind: "contact", body: `${result === "sent" ? "WhatsApp broadcast sent" : "Call made"}${text ? ` — ${text}` : ""}`,
+        channel: result === "sent" ? "whatsapp" : "call", outcome: draft.status, at: when, by_name: "You" }
+    : result === "no_whatsapp" || text
+      ? { id: localId, kind: "note", body: result === "no_whatsapp" ? `Not on WhatsApp${text ? ` — ${text}` : ""}` : text,
+          channel: null, outcome: null, at, by_name: "You" }
+      : null;
+  const events = (event ? [event, ...rest] : rest).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  const contacts = lead.contacts - (wasContact ? 1 : 0) + (contacted ? 1 : 0);
+  return {
+    ...lead,
+    result, status_set: draft.status, note: text, done_at: at, event_id: event ? localId : null,
+    status: draft.status ?? (contacted ? lead.base_status ?? lead.stage_status ?? "no_response" : lead.base_status),
+    contacts,
+    last_contact_at: newestContact(events) ?? (contacts > 0 ? lead.last_contact_at : null),
+    events,
+  };
+}
+
+// "Undo this record": the lead goes back to not worked, as it was before the record.
+export function applyUndo<T extends WorkRecord>(lead: T): T {
+  if (lead.result === "pending") return lead;
+  const events = lead.events.filter((e) => e.id !== lead.event_id);
+  const contacts = lead.contacts - (isContact(lead.result) ? 1 : 0);
+  return {
+    ...lead,
+    result: "pending", status_set: null, note: null, done_at: null, event_id: null,
+    status: lead.base_status, contacts,
+    last_contact_at: newestContact(events) ?? (contacts > 0 ? lead.last_contact_at : null),
+    events,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Summary of a session
 // ---------------------------------------------------------------------------
 export type SessionItem = { result: OutreachResult; status_set: OutreachStatus | null; region: OutreachRegion; is_hot: boolean };
@@ -219,7 +319,7 @@ export function summarize(items: SessionItem[]) {
 // Labels of the summary rows that are not a status.
 export const RESULT_LABELS: Record<string, string> = {
   sent_waiting: "Contacted · waiting for a reply",
-  skipped: "Skipped",
+  skipped: "No contact",
   no_whatsapp: "Not on WhatsApp",
 };
 

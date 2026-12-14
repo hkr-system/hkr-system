@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  autoRegion, buildQueue, canEnterQueue, clock, formatDuration, isDue, isHot, leadRegion, parseBroadcastDates,
-  parseWhatsappStatus, summarize, waLink, workedSeconds, type QueueLead,
+  EMPTY_DRAFT, applySave, applyUndo, autoRegion, buildQueue, canEnterQueue, clock, draftOf, formatDuration, isDue, isHot, leadRegion,
+  parseBroadcastDates, parseWhatsappStatus, resultToSave, sameDraft, statusOfStage, summarize, waLink, workedSeconds, type QueueLead, type WorkRecord,
 } from "./outreach";
 
 let n = 0;
@@ -184,5 +184,75 @@ describe("import columns", () => {
     expect(parseBroadcastDates("12/01/2026")).toEqual({ dates: [], bad: ["12/01/2026"] });
     expect(parseBroadcastDates("2026-02-31").bad).toEqual(["2026-02-31"]);
     expect(parseBroadcastDates("")).toEqual({ dates: [], bad: [] });
+  });
+});
+
+// Work screen v2 (Dec 14 2026): Save keeps the record and stays; a saved record can be opened and saved again.
+describe("work screen records", () => {
+  const OLD = "2026-12-01T18:00:00.000Z";
+  const T1 = "2026-12-14T18:40:00.000Z";
+  const T2 = "2026-12-14T18:55:00.000Z";
+  const fresh = (p: Partial<WorkRecord> = {}): WorkRecord => ({
+    result: "pending", status_set: null, note: null, done_at: null, event_id: null, status: "no_response", base_status: "no_response",
+    last_contact_at: OLD, contacts: 1,
+    events: [{ id: "e-old", kind: "contact", body: "WhatsApp broadcast", channel: "whatsapp", outcome: null, at: OLD, by_name: null }],
+    ...p,
+  });
+
+  it("knows what Save records", () => {
+    expect(resultToSave(EMPTY_DRAFT)).toBeNull(); // nothing marked, nothing to save
+    expect(resultToSave({ action: null, status: "interested", note: "" })).toBe("skipped"); // a status alone = no contact
+    expect(resultToSave({ action: null, status: null, note: " call back " })).toBe("skipped");
+    expect(resultToSave({ action: "call", status: null, note: "" })).toBe("call");
+  });
+
+  it("shows a saved record in the form and notices changes", () => {
+    const saved = applySave(fresh(), { action: "call", status: "interested", note: " wants 14 Pro " }, T1, "local-1");
+    expect(draftOf(saved)).toEqual({ action: "call", status: "interested", note: "wants 14 Pro" });
+    expect(sameDraft(draftOf(saved), { action: "call", status: "interested", note: "wants 14 Pro  " })).toBe(true);
+    expect(sameDraft(draftOf(saved), { action: "call", status: "interested", note: "wants 15" })).toBe(false);
+    expect(draftOf(fresh())).toEqual(EMPTY_DRAFT);
+  });
+
+  it("logs a call with its status and note", () => {
+    const saved = applySave(fresh(), { action: "call", status: "interested", note: "wants 14 Pro" }, T1, "local-1");
+    expect(saved).toMatchObject({ result: "call", status_set: "interested", status: "interested", note: "wants 14 Pro", done_at: T1, contacts: 2, last_contact_at: T1, event_id: "local-1" });
+    expect(saved.events[0]).toMatchObject({ kind: "contact", channel: "call", outcome: "interested", body: "Call made — wants 14 Pro", at: T1 });
+    expect(saved.events).toHaveLength(2);
+  });
+
+  it("keeps the time of the contact when the record is edited", () => {
+    const first = applySave(fresh(), { action: "sent", status: null, note: "" }, T1, "local-1");
+    expect(first.status).toBe("no_response"); // a contact without a status leaves the lead as it was
+    const edited = applySave(first, { action: "call", status: "interested", note: "call back Friday" }, T2, "local-1");
+    expect(edited.events).toHaveLength(2); // replaced, not logged twice
+    expect(edited.events[0]).toMatchObject({ channel: "call", at: T1, body: "Call made — call back Friday" });
+    expect(edited).toMatchObject({ contacts: 2, last_contact_at: T1, done_at: T2, status: "interested" });
+  });
+
+  it("saves a status or a note without a contact", () => {
+    const saved = applySave(fresh(), { action: null, status: "not_interested", note: "only buys new" }, T1, "local-1");
+    expect(saved).toMatchObject({ result: "skipped", status: "not_interested", contacts: 1, last_contact_at: OLD });
+    expect(saved.events[0]).toMatchObject({ kind: "note", body: "only buys new" });
+    // changing a contact to "no contact" takes the contact out again
+    const sent = applySave(fresh(), { action: "sent", status: "interested", note: "" }, T1, "local-1");
+    const back = applySave(sent, { action: "skipped", status: null, note: "" }, T2, "local-1");
+    expect(back).toMatchObject({ result: "skipped", status: "no_response", contacts: 1, last_contact_at: OLD, event_id: null });
+    expect(back.events.map((e) => e.id)).toEqual(["e-old"]);
+  });
+
+  it("reads the stage when a lead without a status is contacted", () => {
+    expect([statusOfStage("New"), statusOfStage("Replied"), statusOfStage("Meeting"), statusOfStage("Sample/Proposal"), statusOfStage("Won")])
+      .toEqual(["no_response", "follow_up", "qualified", "sample_order", null]);
+    const replied = fresh({ status: null, base_status: null, stage_status: statusOfStage("Replied") });
+    expect(applySave(replied, { action: "call", status: null, note: "" }, T1, "local-1").status).toBe("follow_up");
+  });
+
+  it("undoes a record", () => {
+    const never = fresh({ status: null, base_status: null, last_contact_at: null, contacts: 0, events: [] });
+    const saved = applySave(never, { action: "sent", status: null, note: "" }, T1, "local-1");
+    expect(saved).toMatchObject({ status: "no_response", contacts: 1, last_contact_at: T1 });
+    expect(applyUndo(saved)).toEqual(never);
+    expect(applyUndo(never)).toBe(never);
   });
 });

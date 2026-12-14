@@ -3,37 +3,41 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Check, Copy, Flame, MessageCircle, Pause, Phone, Play, SkipForward, Undo2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Copy, Flame, MessageCircle, Pause, Play, Save, Star, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { OutreachStatusBadge } from "@/components/leads/outreach-badge";
+import type { LeadStage } from "@/lib/leads/constants";
 import { countryName } from "@/lib/leads/countries";
 import {
-  OUTREACH_STATUSES, clock, outreachLabel, waLink, type OpenMode, type OutreachRegion, type OutreachResult, type OutreachStatus,
+  EMPTY_DRAFT, OUTREACH_STATUSES, WORK_ACTIONS, actionLabel, applySave, applyUndo, clock, draftOf, outreachLabel, resultToSave, sameDraft,
+  statusOfStage, waLink,
+  type OpenMode, type OutreachRegion, type OutreachStatus, type WorkAction, type WorkDraft, type WorkEvent, type WorkRecord,
 } from "@/lib/leads/outreach";
 import { finishOutreach, pauseOutreach, recordOutreach, saveOutreachMessage, undoOutreach } from "@/app/(app)/leads/outreach/actions";
 import { cn } from "@/lib/utils";
 
-export type WorkEvent = { id: string; kind: string; body: string | null; channel: string | null; outcome: OutreachStatus | null; at: string; by_name: string | null };
-export type WorkLead = {
-  item: string; position: number; is_hot: boolean; result: OutreachResult; status_set: OutreachStatus | null; note: string | null;
+export type { WorkEvent };
+// One lead of the session as the database gives it (rpc outreach_session_data).
+export type WorkLead = Omit<WorkRecord, "base_status" | "event_id"> & {
+  item: string; position: number; is_hot: boolean;
+  event_id?: string | null; prev_status?: OutreachStatus | null;
   lead_id: string; company: string; contact_name: string | null; country: string | null; region: OutreachRegion; phone: string;
-  source: string; source_lists: string | null; whatsapp_status: string; status: OutreachStatus | null; last_contact_at: string | null;
-  contacts: number; events: WorkEvent[];
+  source: string; source_lists: string | null; whatsapp_status: string; stage?: LeadStage;
 };
+type Lead = WorkLead & WorkRecord;
 export type WorkSession = {
   id: string; region: OutreachRegion; message: string | null; started_at: string; paused_at: string | null; paused_seconds: number; now: string;
 };
 
-const RESULT_TEXT: Record<OutreachResult, string> = { pending: "", sent: "Sent", call: "Call", skipped: "Skipped", no_whatsapp: "No WhatsApp" };
 const PREFS = "hkr-outreach-prefs";
 
-// How this person likes to work (remembered in the browser): open with the app or a wa.me tab, open the next chat by
-// itself, write the message in the chat.
-type Prefs = { mode: OpenMode; autoNext: boolean; prefill: boolean };
-const DEFAULT_PREFS: Prefs = { mode: "app", autoNext: true, prefill: true };
+// How this person likes to work (remembered in the browser): open with the app or a wa.me tab, write the message in the
+// chat, and whether Save also moves to the next lead (off unless asked: Save shows the record and stays).
+type Prefs = { mode: OpenMode; advance: boolean; prefill: boolean };
+const DEFAULT_PREFS: Prefs = { mode: "app", advance: false, prefill: true };
 const prefsListeners = new Set<() => void>();
 function subscribePrefs(fn: () => void) {
   prefsListeners.add(fn);
@@ -48,7 +52,7 @@ function parsePrefs(raw: string): Prefs {
     const p = JSON.parse(raw || "{}");
     return {
       mode: p.mode === "web" || p.mode === "app" ? p.mode : DEFAULT_PREFS.mode,
-      autoNext: typeof p.autoNext === "boolean" ? p.autoNext : DEFAULT_PREFS.autoNext,
+      advance: typeof p.advance === "boolean" ? p.advance : DEFAULT_PREFS.advance,
       prefill: typeof p.prefill === "boolean" ? p.prefill : DEFAULT_PREFS.prefill,
     };
   } catch { return DEFAULT_PREFS; }
@@ -58,33 +62,51 @@ function writePrefs(next: Prefs) {
   prefsListeners.forEach((fn) => fn());
 }
 
+// a text box, the message or a dropdown has the keys; a ticked checkbox does not keep them
 function isTyping(target: EventTarget | null) {
   const el = target as HTMLElement | null;
-  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+  if (!el) return false;
+  if (el.tagName === "INPUT") return !["checkbox", "radio", "button", "submit"].includes((el as HTMLInputElement).type);
+  return el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable;
+}
+
+// the status the lead had before this session's record: what an edit or an undo starts from
+function withBase(l: WorkLead): Lead {
+  return {
+    ...l,
+    event_id: l.event_id ?? null,
+    base_status: l.result === "pending" ? l.status : l.prev_status !== undefined ? l.prev_status : l.status,
+    stage_status: statusOfStage(l.stage),
+  };
 }
 
 export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
   session: WorkSession; leads: WorkLead[]; timeZone: string; zone: string;
 }) {
   const router = useRouter();
-  const [leads, setLeads] = useState(initial);
-  const firstPending = initial.findIndex((l) => l.result === "pending");
-  const [index, setIndex] = useState(firstPending < 0 ? initial.length : firstPending);
+  const [leads, setLeads] = useState<Lead[]>(() => initial.map(withBase));
+  const [index, setIndex] = useState(() => {
+    const firstPending = initial.findIndex((l) => l.result === "pending");
+    return firstPending < 0 ? Math.max(0, initial.length - 1) : firstPending;
+  });
+  const [draft, setDraft] = useState<WorkDraft>(() => {
+    const first = initial[initial.findIndex((l) => l.result === "pending")] ?? initial[initial.length - 1];
+    return first ? draftOf(first) : EMPTY_DRAFT;
+  });
   const [opened, setOpened] = useState<string | null>(null); // item whose chat is open
-  const [status, setStatus] = useState<OutreachStatus | null>(null);
-  const [note, setNote] = useState("");
+  const [leave, setLeave] = useState<number | null>(null);   // where the user wants to go while changes are not saved
+  const [saving, setSaving] = useState<string | null>(null);
   const [message, setMessage] = useState(session.message ?? "");
   const prefs = parsePrefs(useSyncExternalStore(subscribePrefs, readPrefs, () => ""));
-  const { mode, autoNext, prefill } = prefs;
+  const { mode, advance, prefill } = prefs;
   const savePrefs = (next: Partial<Prefs>) => writePrefs({ ...prefs, ...next });
   const [flash, setFlash] = useState("");
   const [error, setError] = useState("");
   const [pausedAt, setPausedAt] = useState<number | null>(session.paused_at ? new Date(session.paused_at).getTime() : null);
   const [pausedSeconds, setPausedSeconds] = useState(session.paused_seconds);
   const [finishing, setFinishing] = useState(false);
-  const [history, setHistory] = useState<string[]>([]); // items recorded in this visit, for Undo
   const noteRef = useRef<HTMLInputElement>(null);
-  const lastRecord = useRef(0); // a double click / double Enter must not record two leads
+  const lastSave = useRef({ item: "", at: 0 }); // a double click / double Enter must not save the same lead twice
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // the browser's clock may differ from the server's: the timer follows the server
   const skew = useRef(0);
@@ -102,13 +124,17 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
     saveTimer.current = setTimeout(() => { void saveOutreachMessage(session.id, text); }, 900);
   };
 
-  const current = leads[index] as WorkLead | undefined;
+  const current = leads[index] as Lead | undefined;
+  const prev = index > 0 ? leads[index - 1] : undefined;
+  const next = index < leads.length - 1 ? leads[index + 1] : undefined;
   const done = leads.filter((l) => l.result !== "pending").length;
-  const allDone = done === leads.length;
+  const allDone = leads.length > 0 && done === leads.length;
   const paused = pausedAt !== null;
   const elapsed = Math.max(0, ((paused ? pausedAt! : nowMs) - new Date(session.started_at).getTime()) / 1000 - pausedSeconds);
+  const dirty = !!current && !sameDraft(draft, draftOf(current));
+  const recorded = !!current && current.result !== "pending";
 
-  const say = (text: string) => { setFlash(text); setTimeout(() => setFlash((f) => (f === text ? "" : f)), 1800); };
+  const say = (text: string) => { setFlash(text); setTimeout(() => setFlash((f) => (f === text ? "" : f)), 2400); };
 
   const copyMessage = useCallback(async (quiet = false) => {
     if (!message.trim()) return;
@@ -116,7 +142,7 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
   }, [message]);
 
   // Opens the chat. Must run inside the click / key press itself, or the browser blocks it.
-  const openChat = useCallback((lead: WorkLead) => {
+  const openChat = useCallback((lead: Lead) => {
     // a hot lead is mid-conversation: its chat opens without the broadcast text (the message stays on the clipboard)
     const text = prefill && !lead.is_hot ? message : "";
     const { url } = waLink(lead.phone, text, mode);
@@ -129,60 +155,61 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
       window.open(url, "hkr-whatsapp"); // one tab, reused for every lead
     }
     setOpened(lead.item);
+    // opening the chat is the start of a message: "WhatsApp message sent" is marked, still to be saved
+    setDraft((d) => (d.action ? d : { ...d, action: "sent" }));
   }, [copyMessage, message, mode, prefill]);
 
-  const nextPendingAfter = useCallback((list: WorkLead[], from: number) => {
-    for (let i = from + 1; i < list.length; i++) if (list[i].result === "pending") return i;
-    for (let i = 0; i < from; i++) if (list[i].result === "pending") return i;
-    return list.length;
-  }, []);
+  // Shows another lead with what is saved for it. Unsaved changes are never dropped silently: `go` asks first.
+  const jump = useCallback((to: number, list: Lead[] = leads) => {
+    if (to < 0 || to >= list.length) return;
+    setIndex(to); setDraft(draftOf(list[to])); setOpened(null); setLeave(null); setFlash("");
+  }, [leads]);
+  const go = useCallback((to: number) => {
+    if (to < 0 || to >= leads.length || to === index) return;
+    if (dirty) setLeave(to); else jump(to);
+  }, [dirty, index, jump, leads.length]);
 
-  const record = useCallback((result: Exclude<OutreachResult, "pending">, openNext: boolean) => {
+  // Save = keep what was done, the status and the note for THIS lead. It stays on the lead (the record is shown as
+  // saved) unless `then` says where to go, or the person asked to move on after every save.
+  const save = useCallback((then?: number) => {
     if (!current || paused) return;
-    if (Date.now() - lastRecord.current < 450) return;
-    lastRecord.current = Date.now();
-    const lead = current;
-    const chosen = status;
-    const text = note.trim();
+    const result = resultToSave(draft);
+    if (!result) { say("Nothing to save yet: choose what you did, a status or a note."); return; }
+    if (!dirty && recorded) {
+      if (then !== undefined) jump(then); else say("Already saved");
+      return;
+    }
+    if (lastSave.current.item === current.item && Date.now() - lastSave.current.at < 450) return;
+    lastSave.current = { item: current.item, at: Date.now() };
+    const before = current;
     const at = new Date(Date.now() + skew.current).toISOString();
-    const contacted = result === "sent" || result === "call";
-    const updated = leads.map((l) => l.item !== lead.item ? l : {
-      ...l, result, status_set: chosen, note: text || null,
-      status: chosen ?? (contacted ? l.status ?? "no_response" : l.status),
-      last_contact_at: contacted ? at : l.last_contact_at,
-      events: contacted ? [{ id: `local-${at}`, kind: "contact", body: `${result === "sent" ? "WhatsApp broadcast sent" : "Call made"}${text ? ` — ${text}` : ""}`,
-        channel: result === "sent" ? "whatsapp" : "call", outcome: chosen, at, by_name: "You" }, ...l.events] : l.events,
-    });
+    const after = applySave(before, { ...draft, action: result }, at, `local-${before.item}`);
+    const updated = leads.map((l) => (l.item === before.item ? after : l));
     setLeads(updated);
-    setHistory((h) => [...h.filter((i) => i !== lead.item), lead.item]);
-    setStatus(null); setNote(""); setError("");
-    const next = nextPendingAfter(updated, index);
-    setIndex(next);
-    if (openNext && autoNext && updated[next]) openChat(updated[next]);
-    else setOpened(null);
-    recordOutreach(lead.item, result, chosen, text).then((r) => {
+    setError(""); setFlash(""); setSaving(before.item);
+    const to = then ?? (advance && index < leads.length - 1 ? index + 1 : undefined);
+    if (to !== undefined) jump(to, updated);
+    else { setDraft(draftOf(after)); setLeave(null); }
+    recordOutreach(before.item, result, draft.status, draft.note.trim()).then((r) => {
+      setSaving((s) => (s === before.item ? null : s));
       if (r.error) {
-        setError(`${lead.company}: ${r.error}`);
-        setLeads((ls) => ls.map((l) => (l.item === lead.item ? lead : l)));
+        setError(`${before.company}: ${r.error}`);
+        setLeads((ls) => ls.map((l) => (l.item === before.item ? before : l)));
       }
     });
-  }, [autoNext, current, index, leads, nextPendingAfter, note, openChat, paused, status]);
+  }, [advance, current, dirty, draft, index, jump, leads, paused, recorded]);
 
+  // Undo this record: the lead goes back to "not worked", as it was before.
   const undo = useCallback(() => {
-    const item = history[history.length - 1];
-    if (!item || paused) return;
-    const at = leads.findIndex((l) => l.item === item);
-    const original = initial.find((l) => l.item === item);
-    if (at < 0) return;
-    setHistory((h) => h.slice(0, -1));
-    setLeads((ls) => ls.map((l) => l.item !== item ? l : {
-      ...l, result: "pending", status_set: null, note: null,
-      status: original?.status ?? null, last_contact_at: original?.last_contact_at ?? null,
-      events: l.events.filter((e) => !e.id.startsWith("local-")),
-    }));
-    setIndex(at); setOpened(null); setStatus(null); setNote("");
-    undoOutreach(item).then((r) => { if (r.error) setError(r.error); else say("Undone"); });
-  }, [history, initial, leads, paused]);
+    if (!current || current.result === "pending" || paused) return;
+    const before = current;
+    setLeads((ls) => ls.map((l) => (l.item === before.item ? applyUndo(before) : l)));
+    setDraft(EMPTY_DRAFT); setOpened(null); setLeave(null); setError("");
+    undoOutreach(before.item).then((r) => {
+      if (r.error) { setError(r.error); setLeads((ls) => ls.map((l) => (l.item === before.item ? before : l))); }
+      else say("Record undone");
+    });
+  }, [current, paused]);
 
   const togglePause = useCallback(() => {
     const now = Date.now() + skew.current;
@@ -203,18 +230,16 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
     router.refresh();
   }, [router, session.id]);
 
-  // the main step: open the chat first, then "sent → next"
-  const mainStep = useCallback(() => {
-    if (!current || paused) return;
-    if (opened !== current.item) openChat(current);
-    else record("sent", true);
-  }, [current, openChat, opened, paused, record]);
+  // pressing a marked choice again takes the mark off
+  const setAction = useCallback((a: WorkAction) => setDraft((d) => ({ ...d, action: d.action === a ? null : a })), []);
+  const setStatus = useCallback((s: OutreachStatus | null) => setDraft((d) => ({ ...d, status: s !== null && d.status === s ? null : s })), []);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target === noteRef.current) {
-        if (e.key === "Enter") { e.preventDefault(); if (current && opened === current.item) record("sent", true); else mainStep(); }
+        // Enter in the note saves the note (and whatever else is marked) — it never opens WhatsApp
+        if (e.key === "Enter") { e.preventDefault(); save(); }
         if (e.key === "Escape") noteRef.current?.blur();
         return;
       }
@@ -222,26 +247,33 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
       const k = e.key.toLowerCase();
       if (k === "p") { e.preventDefault(); togglePause(); return; }
       if (paused || !current) return;
-      if (e.key === "Enter") { e.preventDefault(); mainStep(); }
+      if (e.key === "Enter") { e.preventDefault(); save(); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); go(index - 1); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); go(index + 1); }
       else if (k === "w") { e.preventDefault(); openChat(current); }
-      else if (k === "c") { e.preventDefault(); record("call", false); }
-      else if (k === "s") { e.preventDefault(); record("skipped", false); }
-      else if (k === "x") { e.preventDefault(); record("no_whatsapp", false); }
+      else if (k === "c") { e.preventDefault(); setAction("call"); }
+      else if (k === "s") { e.preventDefault(); setAction("skipped"); }
+      else if (k === "x") { e.preventDefault(); setAction("no_whatsapp"); }
       else if (k === "m") { e.preventDefault(); void copyMessage(); }
       else if (k === "u") { e.preventDefault(); undo(); }
       else if (k === "n") { e.preventDefault(); noteRef.current?.focus(); }
       else if (e.key === "0") { e.preventDefault(); setStatus(null); }
-      else if (/^[1-8]$/.test(e.key)) { e.preventDefault(); const s = OUTREACH_STATUSES[Number(e.key) - 1].value; setStatus((v) => (v === s ? null : s)); }
+      else if (/^[1-8]$/.test(e.key)) { e.preventDefault(); setStatus(OUTREACH_STATUSES[Number(e.key) - 1].value); }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [copyMessage, current, mainStep, openChat, opened, paused, record, togglePause, undo]);
+  }, [copyMessage, current, go, index, openChat, paused, save, setAction, setStatus, togglePause, undo]);
 
   const fmt = (iso: string) =>
     new Intl.DateTimeFormat("en-GB", { timeZone, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+  const hour = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
   const link = current ? waLink(current.phone, prefill && !current.is_hot ? message : "", mode) : null;
   const tooLong = !!current && prefill && !current.is_hot && !!message.trim() && !link?.prefilled;
-  const chatOpen = !!current && opened === current.item;
+  // how a lead was left (a saved record) or where it stands (not worked yet)
+  const how = (l: Lead) => l.result === "pending"
+    ? outreachLabel(l.status)
+    : `${actionLabel(l.result)}${l.status_set ? ` · ${outreachLabel(l.status_set)}` : ""}`;
+  const interested = leads.map((l, i) => ({ l, i })).filter(({ l }) => l.result !== "pending" && l.status === "interested");
 
   return (
     <div className="grid gap-4" data-testid="outreach-workspace">
@@ -250,7 +282,7 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
         <CardContent className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <div className="min-w-48 flex-1">
             <div className="flex items-baseline justify-between text-sm">
-              <span><b className="text-lg tabular-nums" data-testid="progress">{done} / {leads.length}</b> leads</span>
+              <span><b className="text-lg tabular-nums" data-testid="progress">{done} / {leads.length}</b> leads saved</span>
               <span className="text-muted-foreground">{session.region} block</span>
             </div>
             <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
@@ -263,8 +295,7 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
           </div>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={togglePause} title="P">{paused ? <><Play /> Resume</> : <><Pause /> Pause</>}</Button>
-            <Button variant="outline" size="sm" onClick={undo} disabled={!history.length || paused} title="U"><Undo2 /> Undo</Button>
-            <Button variant={allDone ? "default" : "outline"} size="sm" onClick={finish} disabled={finishing} data-testid="finish-session">
+            <Button variant="outline" size="sm" onClick={finish} disabled={finishing} data-testid="finish-session">
               {finishing ? "Closing…" : "Finish session"}
             </Button>
           </div>
@@ -275,6 +306,13 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
 
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="grid min-w-0 content-start gap-4">
+          {allDone && !paused ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3" data-testid="all-done">
+              <p className="flex items-center gap-2 text-sm"><Check className="size-4 text-hkr-ok" /> Every lead of this block is saved. You can still go back and edit any of them.</p>
+              <Button variant="outline" size="sm" onClick={finish} disabled={finishing}>{finishing ? "Closing…" : "Finish session and see the summary"}</Button>
+            </div>
+          ) : null}
+
           {paused ? (
             <Card><CardContent className="grid place-items-center gap-3 py-16 text-center">
               <p className="font-heading text-xl">Paused</p>
@@ -282,106 +320,208 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
               <Button onClick={togglePause}><Play /> Resume (P)</Button>
             </CardContent></Card>
           ) : !current ? (
-            <Card data-testid="all-done"><CardContent className="grid place-items-center gap-3 py-16 text-center">
-              <Check className="size-8 text-hkr-ok" />
-              <p className="font-heading text-xl">Every lead of this block is done</p>
-              <p className="text-sm text-muted-foreground">Close the session to stop the clock and see the summary.</p>
-              <Button onClick={finish} disabled={finishing}>{finishing ? "Closing…" : "Finish session and see the summary"}</Button>
-            </CardContent></Card>
+            <Card><CardContent className="py-16 text-center text-sm text-muted-foreground">This block has no leads.</CardContent></Card>
           ) : (
-            <Card data-testid="current-lead">
-              <CardContent className="grid gap-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      <span className="tabular-nums">#{current.position}</span>
-                      {current.is_hot ? <span className="inline-flex items-center gap-1 rounded-md bg-hkr-red-tint px-1.5 py-0.5 font-medium text-hkr-action"><Flame className="size-3" /> Hot · follow up</span> : null}
-                      <OutreachStatusBadge status={current.status} />
-                      {current.result !== "pending" ? <span className="rounded-md bg-muted px-1.5 py-0.5">Already recorded: {RESULT_TEXT[current.result]}</span> : null}
-                    </p>
-                    <h2 className="mt-1 truncate text-2xl font-semibold tracking-tight" data-testid="lead-company">{current.company}</h2>
-                    <p className="text-sm text-muted-foreground">
-                      {current.contact_name && current.contact_name !== current.company ? `${current.contact_name} · ` : ""}
-                      {countryName(current.country)} · <span className="tabular-nums">{current.phone}</span>
-                      {current.whatsapp_status === "business" ? " · WhatsApp Business" : ""}
-                    </p>
-                    {current.source_lists || current.source ? (
-                      <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">Lists: {current.source_lists ?? current.source}</p>
-                    ) : null}
+            <>
+              {/* like a music player: the lead before, where you are, the lead after */}
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-2" data-testid="player">
+                <button type="button" onClick={() => go(index - 1)} disabled={!prev} title="←" data-testid="prev-lead"
+                  className="flex min-w-0 items-center gap-2 rounded-lg border bg-card px-3 py-2 text-left hover:bg-muted/60 disabled:opacity-40 disabled:hover:bg-card">
+                  <ChevronLeft className="size-5 shrink-0 text-muted-foreground" />
+                  <span className="grid min-w-0">
+                    <span className="text-xs text-muted-foreground">Previous</span>
+                    <span className="truncate text-sm font-medium">{prev ? `${prev.is_hot ? "🔥 " : ""}${prev.company}` : "Start of the block"}</span>
+                    <span className="truncate text-xs text-muted-foreground">{prev ? how(prev) : "—"}</span>
+                  </span>
+                </button>
+                <div className="grid place-items-center rounded-lg border bg-card px-3 text-center">
+                  <span className="text-xs text-muted-foreground">Lead</span>
+                  <span className="text-sm font-semibold tabular-nums" data-testid="position">{current.position} of {leads.length}</span>
+                </div>
+                <button type="button" onClick={() => go(index + 1)} disabled={!next} title="→" data-testid="next-lead"
+                  className="flex min-w-0 items-center justify-end gap-2 rounded-lg border bg-card px-3 py-2 text-right hover:bg-muted/60 disabled:opacity-40 disabled:hover:bg-card">
+                  <span className="grid min-w-0">
+                    <span className="text-xs text-muted-foreground">Next</span>
+                    <span className="truncate text-sm font-medium">{next ? `${next.is_hot ? "🔥 " : ""}${next.company}` : "End of the block"}</span>
+                    <span className="truncate text-xs text-muted-foreground">{next ? how(next) : "—"}</span>
+                  </span>
+                  <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
+                </button>
+              </div>
+
+              {leave !== null ? (
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hkr-warn/40 bg-amber-50 px-3 py-2 text-sm" data-testid="leave-bar">
+                  <span>Your changes for <b>{current.company}</b> are not saved yet.</span>
+                  <span className="flex gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => save(leave)} data-testid="leave-save">Save and go</Button>
+                    <Button size="sm" variant="outline" onClick={() => jump(leave)} data-testid="leave-discard">Discard changes</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setLeave(null)} data-testid="leave-stay">Stay here</Button>
+                  </span>
+                </div>
+              ) : null}
+
+              <Card data-testid="current-lead">
+                <CardContent className="grid gap-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span className="tabular-nums">#{current.position}</span>
+                        {current.is_hot ? <span className="inline-flex items-center gap-1 rounded-md bg-hkr-red-tint px-1.5 py-0.5 font-medium text-hkr-action"><Flame className="size-3" /> Hot · follow up</span> : null}
+                        <OutreachStatusBadge status={current.status} />
+                      </p>
+                      <h2 className="mt-1 truncate text-2xl font-semibold tracking-tight" data-testid="lead-company">{current.company}</h2>
+                      <p className="text-sm text-muted-foreground">
+                        {current.contact_name && current.contact_name !== current.company ? `${current.contact_name} · ` : ""}
+                        {countryName(current.country)} · <span className="tabular-nums">{current.phone}</span>
+                        {current.whatsapp_status === "business" ? " · WhatsApp Business" : ""}
+                      </p>
+                      {current.source_lists || current.source ? (
+                        <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">Lists: {current.source_lists ?? current.source}</p>
+                      ) : null}
+                    </div>
+                    <Link href={`/leads/${current.lead_id}`} target="_blank" className="text-xs text-hkr-accent hover:underline">Open lead ↗</Link>
                   </div>
-                  <Link href={`/leads/${current.lead_id}`} target="_blank" className="text-xs text-hkr-accent hover:underline">Open lead ↗</Link>
-                </div>
 
-                {/* the main button never moves: open the chat, send in WhatsApp, come back to the same spot */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button size="lg" onClick={mainStep} data-testid="main-step"
-                    className={cn("h-14 min-w-60 text-base", !chatOpen && "bg-[#1F9D55] text-white hover:bg-[#188046]")}>
-                    {chatOpen
-                      ? <><Check /> Sent → {autoNext ? "open next" : "next"} <kbd className="ml-2 rounded bg-white/20 px-1.5 text-xs">Enter</kbd></>
-                      : <><MessageCircle /> Open WhatsApp <kbd className="ml-2 rounded bg-white/20 px-1.5 text-xs">Enter</kbd></>}
-                  </Button>
-                  <Button variant="outline" onClick={() => copyMessage()} disabled={!message.trim()} title="M" data-testid="copy-message"><Copy /> Copy message</Button>
-                  <Button variant="outline" onClick={() => record("call", false)} title="C" data-testid="call-made"><Phone /> Call made</Button>
-                  <Button variant="ghost" size="sm" onClick={() => record("skipped", false)} title="S" data-testid="skip"><SkipForward /> Skip</Button>
-                  <Button variant="ghost" size="sm" onClick={() => record("no_whatsapp", false)} title="X" data-testid="no-whatsapp">No WhatsApp</Button>
-                  {chatOpen ? <Button variant="ghost" size="sm" onClick={() => openChat(current)} title="W">Open the chat again</Button> : null}
-                </div>
-                <p className="-mt-2 h-4 text-xs text-hkr-ok" aria-live="polite">{flash}</p>
-                {tooLong ? (
-                  <p className="-mt-2 text-xs text-hkr-warn">This message is too long to be written by the link: the chat opens empty and the message is already copied — paste it with Ctrl+V.</p>
-                ) : null}
-
-                <div className="grid gap-2">
-                  <p className="text-xs font-medium text-muted-foreground">Status after this contact — optional (keys 1–8, 0 = leave as it is)</p>
-                  <div className="flex flex-wrap gap-1.5" data-testid="status-chips">
-                    {OUTREACH_STATUSES.map((s, i) => (
-                      <button key={s.value} type="button" onClick={() => setStatus((v) => (v === s.value ? null : s.value))} data-testid={`status-${s.value}`}
-                        className={cn("rounded-lg border px-2.5 py-1.5 text-sm", status === s.value ? "border-hkr-accent bg-hkr-accent-tint font-medium" : "bg-card hover:bg-muted/60")}>
-                        <kbd className="mr-1.5 text-xs text-muted-foreground">{i + 1}</kbd>{s.label}
-                      </button>
-                    ))}
+                  {/* 1 · contact */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button size="lg" onClick={() => openChat(current)} data-testid="open-whatsapp"
+                      className="h-12 min-w-52 bg-[#1F9D55] text-base text-white hover:bg-[#188046]">
+                      <MessageCircle /> {opened === current.item ? "Open the chat again" : "Open WhatsApp"} <kbd className="ml-2 rounded bg-white/20 px-1.5 text-xs">W</kbd>
+                    </Button>
+                    <Button variant="outline" onClick={() => copyMessage()} disabled={!message.trim()} title="M" data-testid="copy-message"><Copy /> Copy message</Button>
                   </div>
-                  <Input ref={noteRef} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note for this lead — optional (N to write, Enter saves and moves on)" data-testid="lead-note" />
-                </div>
+                  {tooLong ? (
+                    <p className="-mt-2 text-xs text-hkr-warn">This message is too long to be written by the link: the chat opens empty and the message is already copied — paste it with Ctrl+V.</p>
+                  ) : null}
 
-                <div className="grid gap-2 border-t pt-3">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Contact history · {current.contacts + current.events.filter((e) => e.id.startsWith("local-")).length} contacts
-                    {current.last_contact_at ? ` · last ${fmt(current.last_contact_at)} ${zone}` : " · never contacted"}
-                  </p>
-                  {current.events.length ? (
-                    <ol className="grid gap-1.5 text-sm" data-testid="lead-history">
-                      {current.events.map((e) => (
-                        <li key={e.id} className="grid grid-cols-[110px_1fr] gap-2">
-                          <span className="text-xs text-muted-foreground tabular-nums">{fmt(e.at)}</span>
-                          <span className="min-w-0">
-                            {e.body}
-                            {e.outcome ? <span className="ml-1 text-xs text-muted-foreground">→ {outreachLabel(e.outcome)}</span> : null}
-                            {e.by_name ? <span className="ml-1 text-xs text-muted-foreground">· {e.by_name}</span> : null}
-                          </span>
-                        </li>
+                  {/* 2 · what was done */}
+                  <div className="grid gap-2">
+                    <p className="text-xs font-medium text-muted-foreground">What did you do?</p>
+                    <div className="flex flex-wrap gap-1.5" data-testid="action-chips">
+                      {WORK_ACTIONS.map((a) => (
+                        <button key={a.value} type="button" onClick={() => setAction(a.value)} data-testid={`action-${a.value}`} aria-pressed={draft.action === a.value}
+                          className={cn("rounded-lg border px-2.5 py-1.5 text-sm", draft.action === a.value ? "border-hkr-accent bg-hkr-accent-tint font-medium" : "bg-card hover:bg-muted/60")}>
+                          {a.key ? <kbd className="mr-1.5 text-xs text-muted-foreground">{a.key}</kbd> : null}{a.label}
+                        </button>
                       ))}
-                    </ol>
-                  ) : <p className="text-sm text-muted-foreground">Nothing logged yet.</p>}
-                </div>
-              </CardContent>
-            </Card>
+                    </div>
+                  </div>
+
+                  {/* 3 · how the lead is left */}
+                  <div className="grid gap-2">
+                    <p className="text-xs font-medium text-muted-foreground">Lead status — optional (keys 1–8, 0 = leave as it is)</p>
+                    <div className="flex flex-wrap gap-1.5" data-testid="status-chips">
+                      {OUTREACH_STATUSES.map((s, i) => (
+                        <button key={s.value} type="button" onClick={() => setStatus(s.value)} data-testid={`status-${s.value}`} aria-pressed={draft.status === s.value}
+                          className={cn("rounded-lg border px-2.5 py-1.5 text-sm", draft.status === s.value ? "border-hkr-accent bg-hkr-accent-tint font-medium" : "bg-card hover:bg-muted/60")}>
+                          <kbd className="mr-1.5 text-xs text-muted-foreground">{i + 1}</kbd>{s.label}
+                        </button>
+                      ))}
+                    </div>
+                    <Input ref={noteRef} value={draft.note} onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
+                      placeholder="Note for this lead — optional (N to write, Enter saves it)" data-testid="lead-note" />
+                  </div>
+
+                  {/* 4 · save: the record stays on screen, nothing moves by itself */}
+                  <div className="flex flex-wrap items-center gap-3 border-t pt-3">
+                    <Button size="lg" onClick={() => save()} data-testid="save-lead" className="h-12 min-w-40 text-base">
+                      <Save /> Save <kbd className="ml-2 rounded bg-white/20 px-1.5 text-xs">Enter</kbd>
+                    </Button>
+                    <div className="min-w-0 flex-1 text-sm" aria-live="polite">
+                      {dirty ? (
+                        <p className="font-medium text-hkr-warn" data-testid="unsaved">{recorded ? "Changes not saved yet" : "Not saved yet"}</p>
+                      ) : recorded ? (
+                        <p className="text-hkr-ok" data-testid="saved-line">
+                          <Check className="mr-1 inline size-4" />
+                          <b>{saving === current.item ? "Saving…" : `Saved ${current.done_at ? `${hour(current.done_at)} ${zone}` : ""}`}</b>
+                          {" — "}{how(current)}{current.note ? ` · “${current.note}”` : ""}
+                        </p>
+                      ) : (
+                        <p className="text-muted-foreground">Nothing saved for this lead yet.</p>
+                      )}
+                      <p className="h-4 text-xs text-muted-foreground">{flash}</p>
+                    </div>
+                    {recorded ? <Button variant="ghost" size="sm" onClick={undo} title="U" data-testid="undo-record"><Undo2 /> Undo this record</Button> : null}
+                  </div>
+
+                  <div className="grid gap-2 border-t pt-3">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Contact history · {current.contacts} {current.contacts === 1 ? "contact" : "contacts"}
+                      {current.last_contact_at ? ` · last ${fmt(current.last_contact_at)} ${zone}` : " · never contacted"}
+                    </p>
+                    {current.events.length ? (
+                      <ol className="grid gap-1.5 text-sm" data-testid="lead-history">
+                        {current.events.map((e) => (
+                          <li key={e.id} className="grid grid-cols-[110px_1fr] gap-2">
+                            <span className="text-xs text-muted-foreground tabular-nums">{fmt(e.at)}</span>
+                            <span className="min-w-0">
+                              {e.body}
+                              {e.outcome ? <span className="ml-1 text-xs text-muted-foreground">→ {outreachLabel(e.outcome)}</span> : null}
+                              {e.by_name ? <span className="ml-1 text-xs text-muted-foreground">· {e.by_name}</span> : null}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : <p className="text-sm text-muted-foreground">Nothing logged yet.</p>}
+                  </div>
+                </CardContent>
+              </Card>
+            </>
           )}
 
           <p className="text-xs text-muted-foreground">
-            Keys: <b>Enter</b> open the chat, then sent → next · <b>C</b> call made · <b>S</b> skip · <b>X</b> not on WhatsApp · <b>M</b> copy message ·
-            <b> 1–8</b> status · <b>N</b> note · <b>U</b> undo · <b>P</b> pause · <b>W</b> open the chat again
+            Keys: <b>W</b> open WhatsApp · <b>C</b> call made · <b>S</b> no contact · <b>X</b> not on WhatsApp · <b>1–8</b> status · <b>N</b> note ·
+            <b> Enter</b> save · <b>←</b> <b>→</b> previous / next lead · <b>U</b> undo this record · <b>M</b> copy message · <b>P</b> pause
           </p>
         </div>
 
         <div className="grid content-start gap-4">
+          <Card data-testid="interested-panel">
+            <CardContent className="grid gap-2">
+              <p className="flex items-center gap-1.5 text-sm font-medium"><Star className="size-4 text-amber-500" /> Interested in this session <span className="tabular-nums text-muted-foreground">({interested.length})</span></p>
+              {interested.length ? (
+                <ol className="max-h-56 overflow-auto text-sm">
+                  {interested.map(({ l, i }) => (
+                    <li key={l.item}>
+                      <button type="button" onClick={() => go(i)} className={cn("grid w-full rounded px-1.5 py-1 text-left hover:bg-muted/60", i === index && "bg-hkr-accent-tint")}>
+                        <span className="flex items-baseline justify-between gap-2">
+                          <span className="min-w-0 truncate font-medium">{l.company}</span>
+                          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{l.done_at ? hour(l.done_at) : ""}</span>
+                        </span>
+                        {l.note ? <span className="truncate text-xs text-muted-foreground">{l.note}</span> : null}
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              ) : <p className="text-xs text-muted-foreground">The leads you save as Interested stay listed here.</p>}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="grid gap-2">
+              <p className="text-sm font-medium">Queue</p>
+              <ol className="max-h-[22rem] overflow-auto text-sm" data-testid="queue-list">
+                {leads.map((l, i) => (
+                  <li key={l.item}>
+                    <button type="button" onClick={() => go(i)}
+                      className={cn("flex w-full items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-muted/60", i === index && "bg-hkr-accent-tint")}>
+                      <span className="w-7 shrink-0 text-xs text-muted-foreground tabular-nums">{l.position}</span>
+                      <span className={cn("min-w-0 flex-1 truncate", l.result !== "pending" && "text-muted-foreground")}>{l.is_hot ? "🔥 " : ""}{l.company}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{l.result === "pending" ? "" : l.status_set ? outreachLabel(l.status_set) : actionLabel(l.result)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardContent className="grid gap-2">
               <div className="flex items-center justify-between">
                 <p className="text-sm font-medium">Message</p>
                 <Button size="xs" variant="outline" onClick={() => copyMessage()} disabled={!message.trim()}><Copy /> Copy</Button>
               </div>
-              <Textarea rows={7} value={message} data-testid="session-message"
+              <Textarea rows={6} value={message} data-testid="session-message"
                 onChange={(e) => changeMessage(e.target.value)}
                 placeholder="Paste the broadcast message here." className="text-xs" />
               <label className="flex items-center gap-2 text-xs">
@@ -389,8 +529,8 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
                 Write the message in the chat (you only press send)
               </label>
               <label className="flex items-center gap-2 text-xs">
-                <input type="checkbox" checked={autoNext} onChange={(e) => savePrefs({ autoNext: e.target.checked })} data-testid="auto-next" />
-                After “Sent”, open the next chat by itself
+                <input type="checkbox" checked={advance} onChange={(e) => savePrefs({ advance: e.target.checked })} data-testid="auto-advance" />
+                After Save, go to the next lead by itself
               </label>
               <div className="flex items-center gap-2 text-xs">
                 Open with
@@ -399,24 +539,6 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
                   <option value="web">wa.me link (browser tab)</option>
                 </select>
               </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="grid gap-2">
-              <p className="text-sm font-medium">Queue</p>
-              <ol className="max-h-[26rem] overflow-auto text-sm" data-testid="queue-list">
-                {leads.map((l, i) => (
-                  <li key={l.item}>
-                    <button type="button" onClick={() => { setIndex(i); setOpened(null); setStatus(null); setNote(""); }}
-                      className={cn("flex w-full items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-muted/60", i === index && "bg-hkr-accent-tint")}>
-                      <span className="w-7 shrink-0 text-xs text-muted-foreground tabular-nums">{l.position}</span>
-                      <span className={cn("min-w-0 flex-1 truncate", l.result !== "pending" && "text-muted-foreground")}>{l.is_hot ? "🔥 " : ""}{l.company}</span>
-                      <span className="shrink-0 text-xs text-muted-foreground">{l.status_set ? outreachLabel(l.status_set) : RESULT_TEXT[l.result]}</span>
-                    </button>
-                  </li>
-                ))}
-              </ol>
             </CardContent>
           </Card>
         </div>

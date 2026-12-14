@@ -766,6 +766,13 @@ gabriel.demo@ (admin), yessica.demo@ (bd), arslan.demo@ (bd, no accounts), atrey
   base list; also in door-to-door). Admin edits it in the Lead price list card — ONE ✏️ for the % and the text (one pencil per card).
   Gabriel's wording (New Grade, Physical SIM, 80%+ BH, new battery +$/unit, warranty) lives only in the hosted setting, not in the repo.
 
+## No client name on price list outputs (Gabriel, Dec 14 2026)
+
+- "No quiero que muestre el nombre del cliente… únicamente el código de cliente como máximo": every output of a client list (Excel,
+  PDF, Text, WhatsApp, the files saved at approval, door to door) is titled `HK Refurbished Stock · [Samsung ]Price list <CODE>` —
+  `listTitle()` in outputs.ts (unit-tested); `loadListDoc` no longer even loads `accounts.name`. File names were already
+  `[code]_PL_…`. Files approved BEFORE this date keep the name inside (not regenerated). e2e check in `tests/e2e/price-lists.cjs`.
+
 ## Price changes on every output (Gabriel, Nov 24 2026)
 
 - Every list output compares each price with the PREVIOUS version of the same list (client list: that client + brand; base:

@@ -56,6 +56,16 @@ export function groupRows(rows: OutRow[]) {
   return groups;
 }
 
+/**
+ * Title printed on every output (Excel, PDF, Text, WhatsApp) and on the files saved at approval.
+ * A client list carries the client CODE at most — NEVER the client's name (Gabriel, Dec 14 2026).
+ */
+export function listTitle(o: { isBase: boolean; brand: string; version: number; code: string | null; draft: boolean }) {
+  const brand = o.brand === "samsung" ? "Samsung " : "";
+  if (o.isBase) return `${brand}Base price list v${o.version} (internal — admin only)`;
+  return `HK Refurbished Stock · ${brand}Price list ${o.code ?? ""}`.trim() + (o.draft ? " (DRAFT)" : "");
+}
+
 function validity(m: OutMeta) {
   return m.validUntil ? `Valid ${fmtDate(m.validFrom)} – ${fmtDate(m.validUntil)}` : `Date ${fmtDate(m.validFrom)}`;
 }

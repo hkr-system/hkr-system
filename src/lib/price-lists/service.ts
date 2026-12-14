@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { compareRows, modelKey } from "./models";
 import { paramsFromSettings, type EngineParams } from "./engine";
-import type { OutMeta } from "./outputs";
+import { listTitle, type OutMeta } from "./outputs";
 import type { Brand } from "@/lib/brands";
 import { introLines } from "./intro";
 
@@ -55,9 +55,10 @@ export async function loadApprovedPrices(db: DB) {
 
 /** What the outputs need (price only: never floors or percentages). RLS decides who can load which list. */
 export async function loadListDoc(db: DB, id: string) {
-  const { data: l } = await db.from("price_lists").select("id, account_id, brand, version, status, valid_from, valid_until, accounts(code, name)").eq("id", id).maybeSingle();
+  const { data: l } = await db.from("price_lists").select("id, account_id, brand, version, status, valid_from, valid_until, accounts(code)").eq("id", id).maybeSingle();
   if (!l) return null;
-  const acc = l.accounts as unknown as { code: string; name: string } | null;
+  // the client's NAME is not even loaded: outputs show the client code at most (Gabriel, Dec 14 2026)
+  const acc = l.accounts as unknown as { code: string } | null;
   // previous version of the same list (client: same account + brand; base: same brand) → ▼ / ▲ on the outputs (Nov 24 2026)
   let pq = db.from("price_lists").select("id").eq("brand", l.brand).neq("status", "draft").lt("version", l.version).order("version", { ascending: false }).limit(1);
   pq = l.account_id ? pq.eq("account_id", l.account_id) : pq.is("account_id", null);
@@ -70,9 +71,7 @@ export async function loadListDoc(db: DB, id: string) {
     ...(prev ? { prev_price: prev.get(modelKey(r.model, r.storage_gb)) ?? null } : {}),
   }));
   const isBase = !l.account_id;
-  const brand = l.brand === "samsung" ? "Samsung " : "";
-  const title = isBase ? `${brand}Base price list v${l.version} (internal — admin only)`
-    : `HK Refurbished Stock · ${brand}Price list ${acc?.name ?? ""}`.trim() + (l.status === "draft" ? " (DRAFT)" : "");
+  const title = listTitle({ isBase, brand: l.brand, version: l.version, code: acc?.code ?? null, draft: l.status === "draft" });
   return { list: l, code: acc?.code ?? null, rows, meta: { title, validFrom: l.valid_from, validUntil: l.valid_until, isBase,
     intro: l.account_id ? introLines(intro?.value, l.brand as Brand) : undefined } as OutMeta };
 }

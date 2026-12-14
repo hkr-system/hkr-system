@@ -77,12 +77,18 @@ const goto = async (page, url, sel) => { await page.goto(BASE + url); await page
     const wa = await page.evaluate(async (u) => (await fetch(u)).text(), `/api/price-lists/${id}/wa`);
     check(wa.startsWith('*HK Refurbished Stock · Price list') && wa.includes('*iPhone 15 Pro Max (esim+regular sim)*') && wa.includes('256GB — $'), 'WhatsApp text: bold headers, one line per SKU');
     check(!/floor/i.test(wa), 'WhatsApp text has no floor');
+    // Dec 14 2026 (Gabriel): the client's name is never on an output — the client code at most
+    const txt = await page.evaluate(async (u) => (await fetch(u)).text(), `/api/price-lists/${id}/txt`);
+    check(wa.split('\n')[0] === '*HK Refurbished Stock · Price list MEX-MX-903*' && txt.split('\n')[0] === 'HK Refurbished Stock · Price list MEX-MX-903', 'title = client code');
+    check(!/mexicell/i.test(wa) && !/mexicell/i.test(txt), 'the client name is NOT on the WhatsApp or plain text');
     const pdf = await page.evaluate(async (u) => { const r = await fetch(u); return [r.status, r.headers.get('content-type')]; }, `/api/price-lists/${id}/pdf`);
     check(pdf[0] === 200 && pdf[1] === 'application/pdf', 'PDF downloads');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('a:has-text("Excel")')]);
     const x = new ExcelJS.Workbook(); await x.xlsx.readFile(await dl.path());
     const s = x.worksheets[0];
     check(s.getCell('A1').value === '"NEW" grade A+++' && s.getCell('B1').value === 'GB' && s.getCell('C1').value === 'USD', 'Excel in the iPhonePrices layout');
+    let xlsxText = ''; s.eachRow((r) => r.eachCell((c) => { xlsxText += ` ${c.text}`; }));
+    check(!/mexicell/i.test(xlsxText) && xlsxText.includes('Price list MEX-MX-903'), 'Excel: client code, no client name');
     await page.click('button:has-text("WhatsApp text")');
     await page.waitForFunction(() => document.querySelector('[data-testid=price-list-text]')?.value.startsWith('*'));
     await page.screenshot({ path: path.join(DIR, 'pl-whatsapp.png') });

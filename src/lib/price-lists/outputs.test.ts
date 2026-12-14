@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { priceChange, toPlainText, toWhatsApp, type OutMeta, type OutRow } from "./outputs";
+import { listTitle, priceChange, toPlainText, toWhatsApp, type OutMeta, type OutRow } from "./outputs";
 
 // ▼ green / ▲ red against the previous version (Gabriel, Nov 24 2026). INVENTED prices (public repo).
 const meta: OutMeta = { title: "HK Refurbished Stock · Price list", validFrom: "2026-11-25", validUntil: null, isBase: false };
@@ -51,5 +51,16 @@ describe("lead list text block (Dec 4 2026)", () => {
   it("no block → unchanged", () => {
     expect(toPlainText(rows, { ...meta, intro: undefined }).split("\n")[2]).toBe("");
     expect(toPlainText(rows, { ...meta, intro: undefined }).split("\n")[3]).toBe("iPhone 13");
+  });
+});
+
+describe("list title: client code at most, never the client's name (Gabriel, Dec 14 2026)", () => {
+  it("client list = code; draft marked; Samsung named", () => {
+    expect(listTitle({ isBase: false, brand: "iphone", version: 3, code: "AMS-NL-901", draft: false })).toBe("HK Refurbished Stock · Price list AMS-NL-901");
+    expect(listTitle({ isBase: false, brand: "samsung", version: 1, code: "AMS-NL-901", draft: true })).toBe("HK Refurbished Stock · Samsung Price list AMS-NL-901 (DRAFT)");
+  });
+  it("no code → no trailing space; base list unchanged", () => {
+    expect(listTitle({ isBase: false, brand: "iphone", version: 1, code: null, draft: false })).toBe("HK Refurbished Stock · Price list");
+    expect(listTitle({ isBase: true, brand: "iphone", version: 7, code: null, draft: false })).toBe("Base price list v7 (internal — admin only)");
   });
 });

@@ -36,7 +36,7 @@ export async function startOutreach(_prev: OutreachState, formData: FormData): P
 
 export async function recordOutreach(
   item: string,
-  result: "sent" | "call" | "skipped" | "no_whatsapp",
+  result: "sent" | "call" | "sent_call" | "skipped" | "no_whatsapp",
   status: OutreachStatus | null,
   note: string,
 ): Promise<OutreachState> {

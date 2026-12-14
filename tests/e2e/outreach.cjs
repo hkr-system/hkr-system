@@ -1,7 +1,7 @@
 // Leads → Outreach (Dec 10 2026, after `npm run db:reset`): start a block, work it with the keyboard, finish with the timed
 // summary; the 72-hour rule keeps contacted leads out of the next queue; undo; the lead page logs contacts; "Not interested" is a
 // hidden list; the import brings the broadcast history; roles.
-// Work screen v2 (Dec 14 2026): W opens the chat, mark what was done (message / call / no contact / not on WhatsApp), status,
+// Work screen v2 (Dec 14 2026): W opens the chat, mark what was done (message and / or call, no contact, not on WhatsApp), status,
 // note, Enter = Save (also inside the note; it never opens WhatsApp and never moves on), ← → previous / next lead with their
 // previews, a saved record is opened and edited again (the contact keeps its time), the Interested panel, unsaved changes ask.
 const { chromium } = require('playwright');
@@ -136,6 +136,8 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const secondUrl = opened[1] || '';
   check(opened.length === 2 && secondUrl.startsWith(`https://wa.me/${phoneOf(1)}`), 'work: W opens the chat of lead 2');
   if (!items[1].is_hot) check(secondUrl.includes('?text=Hi!%20*HKR%20price%20list*'), 'work: a cold lead opens with the message written');
+  await p.keyboard.press('c'); // …and a call to the same lead: both stay marked
+  check((await pressed('action-sent')) === 'true' && (await pressed('action-call')) === 'true', 'message + call: both can be marked for the same lead');
   await p.keyboard.press('3'); // Interested
   await p.keyboard.press('n');
   await p.keyboard.type('Wants the list today');
@@ -144,8 +146,8 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   await pause(300);
   check((await chats()).length === 2, 'note: Enter in the note saves it and does NOT open WhatsApp');
   const line2 = await p.textContent('[data-testid=saved-line]');
-  check((await company()) === second && line2.includes('WhatsApp message sent') && line2.includes('Interested') && line2.includes('Wants the list today'),
-    'note: the lead stays on screen with its record — message sent · Interested · the note');
+  check((await company()) === second && line2.includes('WhatsApp message + call') && line2.includes('Interested') && line2.includes('Wants the list today'),
+    'note: the lead stays on screen with its record — message + call · Interested · the note');
   check((await p.textContent('[data-testid=interested-panel]')).includes(second) && (await p.textContent('[data-testid=interested-panel]')).includes('(1)'),
     'Interested: the lead saved as Interested is listed on the same screen');
   await p.screenshot({ path: `${DIR}/3-work-saved.png`, fullPage: true });
@@ -190,12 +192,12 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.click('[data-testid=leave-save]');
   await pause(1000);
   check((await company()) !== thirdName && (await progress()) === '5/5', 'edit: "Save and go" saves the change and moves on');
-  const { data: ev3b } = await admin.from('outreach_session_leads').select('event_id, lead_events(occurred_at, body)').eq('id', third.data.id).single();
+  const { data: ev3b } = await admin.from('outreach_session_leads').select('event_id, lead_events!outreach_session_leads_event_id_fkey(occurred_at, body)').eq('id', third.data.id).single();
   check(ev3b.lead_events && ev3b.lead_events.occurred_at === ev3.occurred_at && ev3b.lead_events.body === 'Call made — Asked for 14 Pro prices — call back Friday',
     'edit: the call keeps the time at which it happened, with the new note');
 
   const { data: after } = await admin.from('outreach_session_leads').select('position, result, status_set, note, lead_id').eq('session_id', sessionId).order('position');
-  check(after.map((a) => a.result).join(',') === 'sent,sent,call,skipped,no_whatsapp', `saved results: ${after.map((a) => a.result).join(',')}`);
+  check(after.map((a) => a.result).join(',') === 'sent,sent_call,call,skipped,no_whatsapp', `saved results: ${after.map((a) => a.result).join(',')}`);
   check(after[1].status_set === 'interested' && after[1].note === 'Wants the list today' && after[2].note === 'Asked for 14 Pro prices — call back Friday',
     'saved: status and note of lead 2, edited note of lead 3');
   const { data: l2 } = await admin.from('leads').select('outreach_status, stage, last_contact_at').eq('id', after[1].lead_id).single();
@@ -204,13 +206,15 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const { data: l5 } = await admin.from('leads').select('whatsapp_status').eq('id', after[4].lead_id).single();
   check(l5.whatsapp_status === 'no', 'lead 5: marked as not on WhatsApp');
   const { count: evs } = await admin.from('lead_events').select('id', { count: 'exact', head: true }).eq('session_id', sessionId).eq('kind', 'contact');
-  check(evs === 3, 'history: 3 contacts logged (2 messages + 1 call) — the edit did not log the call twice');
+  check(evs === 4, 'history: 4 contacts logged (2 messages + 2 calls: lead 2 got both) — the edit did not log the call twice');
+  const { data: ch2 } = await admin.from('lead_events').select('channel').eq('session_id', sessionId).eq('lead_id', after[1].lead_id).eq('kind', 'contact');
+  check(ch2.map((e) => e.channel).sort().join(',') === 'call,whatsapp', 'lead 2: a WhatsApp message and a call in its history');
 
   // ---- summary
   await p.click('[data-testid=all-done] button');
   await p.waitForSelector('[data-testid=outreach-summary]');
   const sum = (await p.textContent('[data-testid=outreach-summary]')).replace(/\s+/g, ' ');
-  check(sum.includes('5 / 5') && sum.includes('Time worked') && /Messages sent\s*2/.test(sum), 'summary: 5 / 5, time worked, 2 messages');
+  check(sum.includes('5 / 5') && sum.includes('Time worked') && /Messages sent\s*2/.test(sum) && sum.includes('2 calls'), 'summary: 5 / 5, time worked, 2 messages and 2 calls');
   check((await p.textContent('[data-testid=summary-status]')).includes('Interested'), 'summary: classification by status');
   await p.screenshot({ path: `${DIR}/4-summary.png`, fullPage: true });
   const { data: sess } = await admin.from('outreach_sessions').select('status, finished_at').eq('id', sessionId).single();

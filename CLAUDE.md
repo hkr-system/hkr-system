@@ -336,15 +336,21 @@ gabriel.demo@ (admin), yessica.demo@ (bd), arslan.demo@ (bd, no accounts), atrey
   without a status sets "No response". Lead page: "Contact history" card on top with "Contact on WhatsApp", "Log broadcast
   message", "Log call made", "Only change the status" (`components/leads/lead-contact.tsx`, action logLeadContact).
 - Sessions: `outreach_sessions` (one open per person; region, message, start / end, pauses) + `outreach_session_leads` (order,
-  hot, result pending / sent / call / skipped / no_whatsapp, status set, note, what the lead was before → Undo). Written ONLY by
+  hot, result pending / sent / call / sent_call / skipped / no_whatsapp, status set, note, what the lead was before → Undo). Written ONLY by
   rpc (`outreach_record`, `outreach_undo`, `outreach_pause`, `outreach_finish`, `outreach_set_message`); read: own sessions,
   admin all. `outreach_session_data` = the whole work screen in one call; view `outreach_session_stats` for the history table.
 - Work screen v2 (Gabriel's feedback, Dec 14 2026 — replaces the "one Enter does everything" loop; `components/leads/
   outreach-workspace.tsx`, optimistic). Three separate, visible steps: what was done → **Save** → **Next**.
   - "Open WhatsApp" (green, key W) opens the chat (message written by the link AND copied; too long → chat opens empty, paste;
     a HOT lead opens without the broadcast text) and marks "WhatsApp message sent". Enter NEVER opens WhatsApp.
-  - "What did you do?": WhatsApp message sent · Call made (C) · No contact (S; the result `skipped`: keeps a status / note
+  - "What did you do?": WhatsApp message sent (T) · Call made (C) · No contact (S; the result `skipped`: keeps a status / note
     without a contact) · Not on WhatsApp (X). Then "Lead status" (1–8, 0 = leave) and the note (N).
+  - **A message AND a call for the same lead** (Gabriel, Dec 14 2026: "podremos enviarle un mensaje Y hacer una llamada"): both
+    chips can be marked (`toggleChoice` / `choiceOn`) → result `sent_call` (migration 20261214020000: check constraint +
+    `outreach_session_leads.event_id2`). It writes TWO contacts in the lead's history — the WhatsApp message, then the call,
+    which carries the status and the note — and counts as one message and one call in the summary and in
+    `outreach_session_stats`. On an edit each keeps its own time; a single contact corrected from message to call (or back)
+    keeps the contact's time; only a contact that is really new (a call added to a saved message) is dated now.
   - **Save** (Enter, also inside the note box) keeps the record and STAYS on the lead: "Saved 12:45 SV — Call made ·
     Interested · “note”". Nothing marked = nothing saved. "After Save, go to the next lead by itself" is a checkbox, off by default.
   - Player bar: Previous · "Lead 3 of 100" · Next with the company and how each was left (keys ← →; the Queue list jumps too).
@@ -355,8 +361,10 @@ gabriel.demo@ (admin), yessica.demo@ (bd), arslan.demo@ (bd, no accounts), atrey
   - Right column: "Interested in this session (N)" (leads saved here whose status is Interested: company, note, time; click =
     go to it), Queue, Message + preferences (`hkr-outreach-prefs`: open with the app `whatsapp://send` — default — or a wa.me
     tab, prefill, advance after Save).
-  - Pure rules in `src/lib/leads/outreach.ts` (draftOf, sameDraft, resultToSave, applySave, applyUndo, statusOfStage; unit-tested);
-    `outreach_session_data` also returns `event_id` and `prev_status` per lead so an edit shows as the database keeps it.
+  - Pure rules in `src/lib/leads/outreach.ts` (draftOf, sameDraft, resultToSave, toggleChoice, applySave, applyUndo, statusOfStage;
+    unit-tested); `outreach_session_data` also returns `event_id`, `event_id2` and `prev_status` per lead so an edit shows as the
+    database keeps it. Two FKs now point from `outreach_session_leads` to `lead_events`: a PostgREST embed must name one
+    (`lead_events!outreach_session_leads_event_id_fkey(...)`).
 - Summary (finished session): leads worked, time worked (pauses not counted), per lead, messages, calls, how the leads were
   left, contacted by region, every lead. Outreach page: start form with a live count, "Where each region stands", sessions table.
 - Import (Leads → Import): three more columns — "On WhatsApp?" (Sí / Sí (Business) / No → `leads.whatsapp_status`), "Lists it

@@ -12,18 +12,18 @@ import { OutreachStatusBadge } from "@/components/leads/outreach-badge";
 import type { LeadStage } from "@/lib/leads/constants";
 import { countryName } from "@/lib/leads/countries";
 import {
-  EMPTY_DRAFT, OUTREACH_STATUSES, WORK_ACTIONS, actionLabel, applySave, applyUndo, clock, draftOf, outreachLabel, resultToSave, sameDraft,
-  statusOfStage, waLink,
-  type OpenMode, type OutreachRegion, type OutreachStatus, type WorkAction, type WorkDraft, type WorkEvent, type WorkRecord,
+  EMPTY_DRAFT, OUTREACH_STATUSES, WORK_ACTIONS, actionLabel, applySave, applyUndo, choiceOn, clock, draftOf, outreachLabel, resultToSave,
+  sameDraft, statusOfStage, toggleChoice, waLink,
+  type OpenMode, type OutreachRegion, type OutreachStatus, type WorkChoice, type WorkDraft, type WorkEvent, type WorkRecord,
 } from "@/lib/leads/outreach";
 import { finishOutreach, pauseOutreach, recordOutreach, saveOutreachMessage, undoOutreach } from "@/app/(app)/leads/outreach/actions";
 import { cn } from "@/lib/utils";
 
 export type { WorkEvent };
 // One lead of the session as the database gives it (rpc outreach_session_data).
-export type WorkLead = Omit<WorkRecord, "base_status" | "event_id"> & {
+export type WorkLead = Omit<WorkRecord, "base_status" | "event_id" | "event_id2"> & {
   item: string; position: number; is_hot: boolean;
-  event_id?: string | null; prev_status?: OutreachStatus | null;
+  event_id?: string | null; event_id2?: string | null; prev_status?: OutreachStatus | null;
   lead_id: string; company: string; contact_name: string | null; country: string | null; region: OutreachRegion; phone: string;
   source: string; source_lists: string | null; whatsapp_status: string; stage?: LeadStage;
 };
@@ -75,6 +75,7 @@ function withBase(l: WorkLead): Lead {
   return {
     ...l,
     event_id: l.event_id ?? null,
+    event_id2: l.event_id2 ?? null,
     base_status: l.result === "pending" ? l.status : l.prev_status !== undefined ? l.prev_status : l.status,
     stage_status: statusOfStage(l.stage),
   };
@@ -155,8 +156,9 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
       window.open(url, "hkr-whatsapp"); // one tab, reused for every lead
     }
     setOpened(lead.item);
-    // opening the chat is the start of a message: "WhatsApp message sent" is marked, still to be saved
-    setDraft((d) => (d.action ? d : { ...d, action: "sent" }));
+    // opening the chat is the start of a message: "WhatsApp message sent" is marked (next to a call already marked),
+    // still to be saved. A lead that already has a saved record is not touched by just looking at its chat.
+    if (lead.result === "pending") setDraft((d) => (d.action === null || d.action === "call" ? { ...d, action: toggleChoice(d.action, "sent") } : d));
   }, [copyMessage, message, mode, prefill]);
 
   // Shows another lead with what is saved for it. Unsaved changes are never dropped silently: `go` asks first.
@@ -230,8 +232,8 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
     router.refresh();
   }, [router, session.id]);
 
-  // pressing a marked choice again takes the mark off
-  const setAction = useCallback((a: WorkAction) => setDraft((d) => ({ ...d, action: d.action === a ? null : a })), []);
+  // message and call can both be marked; pressing a marked choice again takes the mark off
+  const setAction = useCallback((a: WorkChoice) => setDraft((d) => ({ ...d, action: toggleChoice(d.action, a) })), []);
   const setStatus = useCallback((s: OutreachStatus | null) => setDraft((d) => ({ ...d, status: s !== null && d.status === s ? null : s })), []);
 
   useEffect(() => {
@@ -251,6 +253,7 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
       else if (e.key === "ArrowLeft") { e.preventDefault(); go(index - 1); }
       else if (e.key === "ArrowRight") { e.preventDefault(); go(index + 1); }
       else if (k === "w") { e.preventDefault(); openChat(current); }
+      else if (k === "t") { e.preventDefault(); setAction("sent"); }
       else if (k === "c") { e.preventDefault(); setAction("call"); }
       else if (k === "s") { e.preventDefault(); setAction("skipped"); }
       else if (k === "x") { e.preventDefault(); setAction("no_whatsapp"); }
@@ -396,12 +399,12 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
 
                   {/* 2 · what was done */}
                   <div className="grid gap-2">
-                    <p className="text-xs font-medium text-muted-foreground">What did you do?</p>
+                    <p className="text-xs font-medium text-muted-foreground">What did you do? — a message and a call can both be marked</p>
                     <div className="flex flex-wrap gap-1.5" data-testid="action-chips">
                       {WORK_ACTIONS.map((a) => (
-                        <button key={a.value} type="button" onClick={() => setAction(a.value)} data-testid={`action-${a.value}`} aria-pressed={draft.action === a.value}
-                          className={cn("rounded-lg border px-2.5 py-1.5 text-sm", draft.action === a.value ? "border-hkr-accent bg-hkr-accent-tint font-medium" : "bg-card hover:bg-muted/60")}>
-                          {a.key ? <kbd className="mr-1.5 text-xs text-muted-foreground">{a.key}</kbd> : null}{a.label}
+                        <button key={a.value} type="button" onClick={() => setAction(a.value)} data-testid={`action-${a.value}`} aria-pressed={choiceOn(draft.action, a.value)}
+                          className={cn("rounded-lg border px-2.5 py-1.5 text-sm", choiceOn(draft.action, a.value) ? "border-hkr-accent bg-hkr-accent-tint font-medium" : "bg-card hover:bg-muted/60")}>
+                          <kbd className="mr-1.5 text-xs text-muted-foreground">{a.key}</kbd>{a.label}
                         </button>
                       ))}
                     </div>
@@ -470,7 +473,7 @@ export function OutreachWorkspace({ session, leads: initial, timeZone, zone }: {
           )}
 
           <p className="text-xs text-muted-foreground">
-            Keys: <b>W</b> open WhatsApp · <b>C</b> call made · <b>S</b> no contact · <b>X</b> not on WhatsApp · <b>1–8</b> status · <b>N</b> note ·
+            Keys: <b>W</b> open WhatsApp · <b>T</b> message sent · <b>C</b> call made (both can be marked) · <b>S</b> no contact · <b>X</b> not on WhatsApp · <b>1–8</b> status · <b>N</b> note ·
             <b> Enter</b> save · <b>←</b> <b>→</b> previous / next lead · <b>U</b> undo this record · <b>M</b> copy message · <b>P</b> pause
           </p>
         </div>

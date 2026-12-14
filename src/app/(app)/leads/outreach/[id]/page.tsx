@@ -21,7 +21,7 @@ export const metadata: Metadata = { title: "Outreach session" };
 type SessionRow = WorkSession & { user_id: string; user_name: string | null; status: "active" | "finished"; finished_at: string | null; requested_size: number };
 type LeadRow = WorkLead & { done_at: string | null };
 
-const RESULT: Record<string, string> = { pending: "Not worked", sent: "Message sent", call: "Call made", skipped: "No contact", no_whatsapp: "Not on WhatsApp" };
+const RESULT: Record<string, string> = { pending: "Not worked", sent: "Message sent", call: "Call made", sent_call: "Message sent + call made", skipped: "No contact", no_whatsapp: "Not on WhatsApp" };
 
 export default async function OutreachSessionPage({ params }: PageProps<"/leads/outreach/[id]">) {
   const access = await checkSection("leads");

@@ -6,7 +6,8 @@ import type { LeadStage } from "./constants";
 
 export type OutreachStatus = Database["public"]["Enums"]["lead_outreach_status"];
 export type OutreachRegion = "US" | "EU" | "UK" | "LATAM" | "ROW";
-export type OutreachResult = "pending" | "sent" | "call" | "skipped" | "no_whatsapp";
+// sent_call = a WhatsApp message AND a call to the same lead (two contacts in its history)
+export type OutreachResult = "pending" | "sent" | "call" | "sent_call" | "skipped" | "no_whatsapp";
 
 // Gabriel's statuses, in his order. `es` = his wording; the screens are in English.
 export const OUTREACH_STATUSES: readonly { value: OutreachStatus; label: string; es: string; hot: boolean; closed: boolean }[] = [
@@ -191,14 +192,34 @@ export function clock(seconds: number): string {
 // A record is what "Save" keeps for one lead of the session; it can be opened again and saved again (an edit).
 // ---------------------------------------------------------------------------
 export type WorkAction = Exclude<OutreachResult, "pending">;
-export const WORK_ACTIONS: readonly { value: WorkAction; label: string; key?: string }[] = [
-  { value: "sent", label: "WhatsApp message sent" },
+// The choices on screen. A message and a call can BOTH be marked for the same lead (Gabriel, Dec 14 2026: "podremos
+// enviarle un mensaje Y hacer una llamada"); "No contact" and "Not on WhatsApp" stand alone.
+export type WorkChoice = "sent" | "call" | "skipped" | "no_whatsapp";
+export const WORK_ACTIONS: readonly { value: WorkChoice; label: string; key: string }[] = [
+  { value: "sent", label: "WhatsApp message sent", key: "T" },
   { value: "call", label: "Call made", key: "C" },
   { value: "skipped", label: "No contact", key: "S" },
   { value: "no_whatsapp", label: "Not on WhatsApp", key: "X" },
 ];
+const ACTION_LABELS: Record<OutreachResult, string> = {
+  pending: "Not worked yet", sent: "WhatsApp message sent", call: "Call made", sent_call: "WhatsApp message + call",
+  skipped: "No contact", no_whatsapp: "Not on WhatsApp",
+};
 export function actionLabel(result: OutreachResult) {
-  return WORK_ACTIONS.find((a) => a.value === result)?.label ?? "Not worked yet";
+  return ACTION_LABELS[result] ?? result;
+}
+export const hasMessage = (r: OutreachResult | null) => r === "sent" || r === "sent_call";
+export const hasCall = (r: OutreachResult | null) => r === "call" || r === "sent_call";
+// Is this choice marked? (message + call marks both)
+export function choiceOn(action: WorkAction | null, choice: WorkChoice) {
+  return choice === "sent" ? hasMessage(action) : choice === "call" ? hasCall(action) : action === choice;
+}
+// Pressing a choice: message and call add up; pressing a marked one takes it off; the other two replace everything.
+export function toggleChoice(action: WorkAction | null, choice: WorkChoice): WorkAction | null {
+  if (choice === "skipped" || choice === "no_whatsapp") return action === choice ? null : choice;
+  const message = choice === "sent" ? !hasMessage(action) : hasMessage(action);
+  const call = choice === "call" ? !hasCall(action) : hasCall(action);
+  return message && call ? "sent_call" : message ? "sent" : call ? "call" : null;
 }
 
 export type WorkDraft = { action: WorkAction | null; status: OutreachStatus | null; note: string };
@@ -210,6 +231,7 @@ export type WorkEvent = {
 export type WorkRecord = {
   result: OutreachResult; status_set: OutreachStatus | null; note: string | null; done_at: string | null;
   event_id: string | null;           // the history entry this record wrote (a contact or a note)
+  event_id2?: string | null;         // its second entry: the call, when the record is message + call
   status: OutreachStatus | null;     // the lead's status now
   base_status: OutreachStatus | null; // the lead's status before this session's record
   stage_status?: OutreachStatus | null; // what a contact without a status makes of a lead that has none (by its stage)
@@ -238,33 +260,48 @@ export function resultToSave(d: WorkDraft): WorkAction | null {
   return d.status || d.note.trim() ? "skipped" : null;
 }
 
-const isContact = (r: OutreachResult) => r === "sent" || r === "call";
+const contactsOf = (r: OutreachResult) => (hasMessage(r) ? 1 : 0) + (hasCall(r) ? 1 : 0);
 const newestContact = (events: WorkEvent[]) =>
   events.filter((e) => e.kind === "contact").reduce<string | null>((max, e) => (!max || e.at > max ? e.at : max), null);
+const ownEvent = (lead: WorkRecord, e: WorkEvent) => e.id === lead.event_id || (!!lead.event_id2 && e.id === lead.event_id2);
 
 // The lead as it will read after the save — the same rule as SQL `outreach_record`: the earlier record of this session
-// is taken back first, and a contact that stays a contact keeps the time at which it really happened.
+// is taken back first, and a message / a call that stays keeps the time at which it really happened. Message + call
+// writes two contacts; the status and the note go with the call.
 export function applySave<T extends WorkRecord>(lead: T, draft: WorkDraft, at: string, localId: string): T {
   const result = resultToSave(draft);
   if (!result) return lead;
   const text = draft.note.trim() || null;
-  const was = lead.events.find((e) => e.id === lead.event_id);
-  const rest = lead.events.filter((e) => e.id !== lead.event_id);
-  const wasContact = isContact(lead.result);
-  const contacted = isContact(result);
-  const when = contacted && wasContact && was ? was.at : at;
-  const event: WorkEvent | null = contacted
-    ? { id: localId, kind: "contact", body: `${result === "sent" ? "WhatsApp broadcast sent" : "Call made"}${text ? ` — ${text}` : ""}`,
-        channel: result === "sent" ? "whatsapp" : "call", outcome: draft.status, at: when, by_name: "You" }
-    : result === "no_whatsapp" || text
-      ? { id: localId, kind: "note", body: result === "no_whatsapp" ? `Not on WhatsApp${text ? ` — ${text}` : ""}` : text,
-          channel: null, outcome: null, at, by_name: "You" }
-      : null;
-  const events = (event ? [event, ...rest] : rest).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-  const contacts = lead.contacts - (wasContact ? 1 : 0) + (contacted ? 1 : 0);
+  const mine = lead.events.filter((e) => ownEvent(lead, e) && e.kind === "contact");
+  const rest = lead.events.filter((e) => !ownEvent(lead, e));
+  const both = result === "sent_call";
+  const wasMessage = mine.find((e) => e.channel === "whatsapp")?.at;
+  const wasCall = mine.find((e) => e.channel === "call")?.at;
+  // a single contact corrected from message to call (or back) keeps the time of that contact; a contact that is
+  // really new (a call added to a saved message) is dated now
+  const messageAt = wasMessage ?? (both ? undefined : wasCall) ?? at;
+  const callAt = wasCall ?? (both ? undefined : wasMessage) ?? at;
+  const added: WorkEvent[] = [];
+  if (hasMessage(result)) {
+    added.push({ id: localId, kind: "contact", body: `WhatsApp broadcast sent${!both && text ? ` — ${text}` : ""}`, channel: "whatsapp",
+      outcome: both ? null : draft.status, at: messageAt, by_name: "You" });
+  }
+  if (hasCall(result)) {
+    added.push({ id: both ? `${localId}-call` : localId, kind: "contact", body: `Call made${text ? ` — ${text}` : ""}`, channel: "call",
+      outcome: draft.status, at: callAt, by_name: "You" });
+  }
+  if (!added.length && (result === "no_whatsapp" || text)) {
+    added.push({ id: localId, kind: "note", body: result === "no_whatsapp" ? `Not on WhatsApp${text ? ` — ${text}` : ""}` : text,
+      channel: null, outcome: null, at, by_name: "You" });
+  }
+  // newest first; a message and a call logged together read call on top (it carries the status and the note)
+  const events = [...added.reverse(), ...rest].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  const contacts = lead.contacts - contactsOf(lead.result) + contactsOf(result);
+  const contacted = contacts > lead.contacts - contactsOf(lead.result);
   return {
     ...lead,
-    result, status_set: draft.status, note: text, done_at: at, event_id: event ? localId : null,
+    result, status_set: draft.status, note: text, done_at: at,
+    event_id: added.length ? localId : null, event_id2: both ? `${localId}-call` : null,
     status: draft.status ?? (contacted ? lead.base_status ?? lead.stage_status ?? "no_response" : lead.base_status),
     contacts,
     last_contact_at: newestContact(events) ?? (contacts > 0 ? lead.last_contact_at : null),
@@ -275,11 +312,11 @@ export function applySave<T extends WorkRecord>(lead: T, draft: WorkDraft, at: s
 // "Undo this record": the lead goes back to not worked, as it was before the record.
 export function applyUndo<T extends WorkRecord>(lead: T): T {
   if (lead.result === "pending") return lead;
-  const events = lead.events.filter((e) => e.id !== lead.event_id);
-  const contacts = lead.contacts - (isContact(lead.result) ? 1 : 0);
+  const events = lead.events.filter((e) => !ownEvent(lead, e));
+  const contacts = lead.contacts - contactsOf(lead.result);
   return {
     ...lead,
-    result: "pending", status_set: null, note: null, done_at: null, event_id: null,
+    result: "pending", status_set: null, note: null, done_at: null, event_id: null, event_id2: null,
     status: lead.base_status, contacts,
     last_contact_at: newestContact(events) ?? (contacts > 0 ? lead.last_contact_at : null),
     events,
@@ -293,10 +330,10 @@ export type SessionItem = { result: OutreachResult; status_set: OutreachStatus |
 
 export function summarize(items: SessionItem[]) {
   const done = items.filter((i) => i.result !== "pending");
-  const contacted = done.filter((i) => i.result === "sent" || i.result === "call");
+  const contacted = done.filter((i) => contactsOf(i.result) > 0);
   const byStatus = new Map<string, number>();
   for (const i of done) {
-    const key = i.status_set ?? (i.result === "sent" || i.result === "call" ? "sent_waiting" : i.result);
+    const key = i.status_set ?? (contactsOf(i.result) > 0 ? "sent_waiting" : i.result);
     byStatus.set(key, (byStatus.get(key) ?? 0) + 1);
   }
   const byRegion = new Map<OutreachRegion, number>();
@@ -306,8 +343,8 @@ export function summarize(items: SessionItem[]) {
     done: done.length,
     pending: items.length - done.length,
     contacted: contacted.length,
-    sent: done.filter((i) => i.result === "sent").length,
-    calls: done.filter((i) => i.result === "call").length,
+    sent: done.filter((i) => hasMessage(i.result)).length, // a message + call record counts as a message AND a call
+    calls: done.filter((i) => hasCall(i.result)).length,
     skipped: done.filter((i) => i.result === "skipped").length,
     noWhatsapp: done.filter((i) => i.result === "no_whatsapp").length,
     hot: items.filter((i) => i.is_hot).length,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  EMPTY_DRAFT, applySave, applyUndo, autoRegion, buildQueue, canEnterQueue, clock, draftOf, formatDuration, isDue, isHot, leadRegion,
-  parseBroadcastDates, parseWhatsappStatus, resultToSave, sameDraft, statusOfStage, summarize, waLink, workedSeconds, type QueueLead, type WorkRecord,
+  EMPTY_DRAFT, actionLabel, applySave, applyUndo, autoRegion, buildQueue, canEnterQueue, choiceOn, clock, draftOf, formatDuration, isDue, isHot, leadRegion,
+  parseBroadcastDates, parseWhatsappStatus, resultToSave, sameDraft, statusOfStage, summarize, toggleChoice, waLink, workedSeconds, type QueueLead, type WorkRecord,
 } from "./outreach";
 
 let n = 0;
@@ -193,7 +193,7 @@ describe("work screen records", () => {
   const T1 = "2026-12-14T18:40:00.000Z";
   const T2 = "2026-12-14T18:55:00.000Z";
   const fresh = (p: Partial<WorkRecord> = {}): WorkRecord => ({
-    result: "pending", status_set: null, note: null, done_at: null, event_id: null, status: "no_response", base_status: "no_response",
+    result: "pending", status_set: null, note: null, done_at: null, event_id: null, event_id2: null, status: "no_response", base_status: "no_response",
     last_contact_at: OLD, contacts: 1,
     events: [{ id: "e-old", kind: "contact", body: "WhatsApp broadcast", channel: "whatsapp", outcome: null, at: OLD, by_name: null }],
     ...p,
@@ -246,6 +246,51 @@ describe("work screen records", () => {
       .toEqual(["no_response", "follow_up", "qualified", "sample_order", null]);
     const replied = fresh({ status: null, base_status: null, stage_status: statusOfStage("Replied") });
     expect(applySave(replied, { action: "call", status: null, note: "" }, T1, "local-1").status).toBe("follow_up");
+  });
+
+  it("marks a message and a call together", () => {
+    expect(toggleChoice(null, "sent")).toBe("sent");
+    expect(toggleChoice("sent", "call")).toBe("sent_call"); // both
+    expect(toggleChoice("call", "sent")).toBe("sent_call");
+    expect(toggleChoice("sent_call", "sent")).toBe("call"); // take the message off again
+    expect(toggleChoice("sent_call", "call")).toBe("sent");
+    expect(toggleChoice("sent", "sent")).toBeNull();
+    expect(toggleChoice("sent_call", "skipped")).toBe("skipped"); // "No contact" stands alone
+    expect(toggleChoice("skipped", "call")).toBe("call");
+    expect(toggleChoice("no_whatsapp", "no_whatsapp")).toBeNull();
+    expect([choiceOn("sent_call", "sent"), choiceOn("sent_call", "call"), choiceOn("sent_call", "skipped"), choiceOn("call", "sent")])
+      .toEqual([true, true, false, false]);
+    expect(actionLabel("sent_call")).toBe("WhatsApp message + call");
+  });
+
+  it("logs a message and a call as two contacts", () => {
+    const saved = applySave(fresh(), { action: "sent_call", status: "interested", note: "wants 14 Pro" }, T1, "local-1");
+    expect(saved).toMatchObject({ result: "sent_call", status: "interested", contacts: 3, last_contact_at: T1, event_id: "local-1", event_id2: "local-1-call" });
+    expect(saved.events.map((e) => `${e.channel}:${e.body}`)).toEqual([
+      "call:Call made — wants 14 Pro", "whatsapp:WhatsApp broadcast sent", "whatsapp:WhatsApp broadcast",
+    ]);
+    expect(saved.events[0].outcome).toBe("interested"); // the status and the note go with the call
+    expect(draftOf(saved).action).toBe("sent_call");
+    // a call added later to a saved message: the message keeps its time, the call is dated now
+    const message = applySave(fresh(), { action: "sent", status: null, note: "" }, T1, "local-1");
+    const plusCall = applySave(message, { action: "sent_call", status: "follow_up", note: "" }, T2, "local-1");
+    expect(plusCall.events.slice(0, 2).map((e) => `${e.channel}@${e.at}`)).toEqual([`call@${T2}`, `whatsapp@${T1}`]);
+    expect(plusCall).toMatchObject({ contacts: 3, last_contact_at: T2 });
+    // taking the call off again leaves the message alone
+    const back = applySave(plusCall, { action: "sent", status: null, note: "" }, T2, "local-1");
+    expect(back).toMatchObject({ result: "sent", contacts: 2, last_contact_at: T1, event_id2: null });
+    expect(applyUndo(plusCall)).toMatchObject({ result: "pending", contacts: 1, last_contact_at: OLD, event_id: null, event_id2: null });
+    expect(applyUndo(plusCall).events.map((e) => e.id)).toEqual(["e-old"]);
+  });
+
+  it("counts a message + call record as a message and a call in the summary", () => {
+    const s = summarize([
+      { result: "sent_call", status_set: "interested", region: "US", is_hot: false },
+      { result: "sent", status_set: null, region: "US", is_hot: false },
+      { result: "call", status_set: null, region: "EU", is_hot: true },
+    ]);
+    expect(s).toMatchObject({ done: 3, contacted: 3, sent: 2, calls: 2 });
+    expect(Object.fromEntries(s.byRegion)).toEqual({ US: 2, EU: 1 });
   });
 
   it("undoes a record", () => {

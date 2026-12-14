@@ -1325,19 +1325,25 @@ isOneToOne: true
                   ]
                 },"outreach_session_leads": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"done_at": string | null,"event_id": string | null,"id": string,"is_hot": boolean,"lead_id": string,"note": string | null,"position": number,"prev_lost_reason": string | null,"prev_stage": Database["public"]['Enums']["lead_stage"] | null,"prev_status": Database["public"]['Enums']["lead_outreach_status"] | null,"prev_whatsapp_status": string | null,"result": string,"session_id": string,"status_set": Database["public"]['Enums']["lead_outreach_status"] | null,"updated_at": string,"outreach_undo_item": undefined | null
+                    "created_at": string,"created_by": string | null,"done_at": string | null,"event_id": string | null,"event_id2": string | null,"id": string,"is_hot": boolean,"lead_id": string,"note": string | null,"position": number,"prev_lost_reason": string | null,"prev_stage": Database["public"]['Enums']["lead_stage"] | null,"prev_status": Database["public"]['Enums']["lead_outreach_status"] | null,"prev_whatsapp_status": string | null,"result": string,"session_id": string,"status_set": Database["public"]['Enums']["lead_outreach_status"] | null,"updated_at": string,"outreach_undo_item": undefined | null
                   }
                   ComputedFields: "outreach_undo_item"
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"done_at"?: string | null,"event_id"?: string | null,"id"?: string,"is_hot"?: boolean,"lead_id": string,"note"?: string | null,"position": number,"prev_lost_reason"?: string | null,"prev_stage"?: Database["public"]['Enums']["lead_stage"] | null,"prev_status"?: Database["public"]['Enums']["lead_outreach_status"] | null,"prev_whatsapp_status"?: string | null,"result"?: string,"session_id": string,"status_set"?: Database["public"]['Enums']["lead_outreach_status"] | null,"updated_at"?: string
+                    "created_at"?: string,"created_by"?: string | null,"done_at"?: string | null,"event_id"?: string | null,"event_id2"?: string | null,"id"?: string,"is_hot"?: boolean,"lead_id": string,"note"?: string | null,"position": number,"prev_lost_reason"?: string | null,"prev_stage"?: Database["public"]['Enums']["lead_stage"] | null,"prev_status"?: Database["public"]['Enums']["lead_outreach_status"] | null,"prev_whatsapp_status"?: string | null,"result"?: string,"session_id": string,"status_set"?: Database["public"]['Enums']["lead_outreach_status"] | null,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"done_at"?: string | null,"event_id"?: string | null,"id"?: string,"is_hot"?: boolean,"lead_id"?: string,"note"?: string | null,"position"?: number,"prev_lost_reason"?: string | null,"prev_stage"?: Database["public"]['Enums']["lead_stage"] | null,"prev_status"?: Database["public"]['Enums']["lead_outreach_status"] | null,"prev_whatsapp_status"?: string | null,"result"?: string,"session_id"?: string,"status_set"?: Database["public"]['Enums']["lead_outreach_status"] | null,"updated_at"?: string
+                    "created_at"?: string,"created_by"?: string | null,"done_at"?: string | null,"event_id"?: string | null,"event_id2"?: string | null,"id"?: string,"is_hot"?: boolean,"lead_id"?: string,"note"?: string | null,"position"?: number,"prev_lost_reason"?: string | null,"prev_stage"?: Database["public"]['Enums']["lead_stage"] | null,"prev_status"?: Database["public"]['Enums']["lead_outreach_status"] | null,"prev_whatsapp_status"?: string | null,"result"?: string,"session_id"?: string,"status_set"?: Database["public"]['Enums']["lead_outreach_status"] | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
       foreignKeyName: "outreach_session_leads_event_id_fkey"
       columns: ["event_id"]
+isOneToOne: false
+      referencedRelation: "lead_events"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "outreach_session_leads_event_id2_fkey"
+      columns: ["event_id2"]
 isOneToOne: false
       referencedRelation: "lead_events"
       referencedColumns: ["id"]

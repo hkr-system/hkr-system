@@ -1,8 +1,8 @@
 -- Leads → Outreach (pgTAP, Dec 10 2026): the queue rule (72 exact hours, hot first, one region, nobody twice), the
--- status ↔ stage link, the contact history, undo, and who sees what.
+-- status ↔ stage link, the contact history, undo, editing a saved record (Dec 14 2026), and who sees what.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(29);
+select plan(38);
 
 create temp table ids (name text primary key, id uuid);
 grant select on ids to authenticated;
@@ -103,6 +103,33 @@ select lives_ok($$ select public.outreach_undo((select id from it where company 
 select is((select outreach_status::text || '/' || stage::text || '/' || (last_contact_at < now() - interval '99 hours')::text
              from public.leads where id = (select id from t where name = 'T US old')),
   'no_response/Contacted/true', 'undo: status, stage and last contact are back');
+
+-- editing a saved record (work screen v2, Dec 14 2026): the contact keeps the time at which it really happened
+select pg_temp.logout();
+update public.lead_events set occurred_at = now() - interval '2 days'
+ where id = (select event_id from public.outreach_session_leads where id = (select id from it where company = 'T US never'));
+select pg_temp.login('bd');
+select lives_ok($$ select public.outreach_record((select id from it where company = 'T US never'), 'call', 'interested', 'edited note') $$,
+  'edit: a saved record is saved again');
+select is((select e.channel || '/' || e.outcome::text || '/' || (e.occurred_at < now() - interval '47 hours')::text || '/' || e.body
+             from public.lead_events e
+            where e.id = (select event_id from public.outreach_session_leads where id = (select id from it where company = 'T US never'))),
+  'call/interested/true/Call made — edited note', 'edit: message → call with a status and a note, dated when it happened');
+select is((select count(*)::int from public.lead_events where lead_id = (select id from t where name = 'T US never') and kind = 'contact'),
+  1, 'edit: the contact is not logged twice');
+select is((select outreach_status::text || '/' || (last_contact_at < now() - interval '47 hours')::text
+             from public.leads where id = (select id from t where name = 'T US never')),
+  'interested/true', 'edit: the lead takes the new status and its last contact does not move to today');
+select lives_ok($$ select public.outreach_record((select id from it where company = 'T US never'), 'skipped') $$, 'edit: contact → no contact');
+select is((select (last_contact_at is null)::text || '/' || coalesce(outreach_status::text, 'none')
+             from public.leads where id = (select id from t where name = 'T US never')),
+  'true/none', 'no contact: the contact left the history and the lead is as before');
+select lives_ok($$ select public.outreach_record((select id from it where company = 'T US never'), 'sent') $$, 'edit: no contact → message sent');
+select is((select (last_contact_at > now() - interval '1 minute')::text from public.leads where id = (select id from t where name = 'T US never')),
+  'true', 'a record that was not a contact before is dated now');
+select ok((select (d -> 'leads' -> 0) ? 'event_id' and (d -> 'leads' -> 0) ? 'prev_status'
+             from (select public.outreach_session_data((select id from s where name = 'bd')) as d) x),
+  'the work screen gets each record''s history entry and the status before it');
 select pg_temp.login('bd2');
 select throws_ok($$ select public.outreach_record((select id from it where company = 'T US old'), 'sent') $$, '42501', null,
   'someone else cannot record in my session');
